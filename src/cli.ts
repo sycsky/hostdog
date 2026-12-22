@@ -27,6 +27,9 @@ Operate:
   alerts            List recent alerts (-n 20)
   ui                Open the settings page in a browser (this machine only, --port 8377)
                     --code-server: open it through code-server's port forwarding
+  ui enable         Keep the page open all the time, with a password (takes the same options)
+  ui password       Print a link for choosing a new password
+  ui disable        Close the page again
   login             Sign in to Claude Code with a Claude subscription (--console: API billing)
   doctor            Look for configuration and permission problems
   test              Send a test alert to every channel and try the Agent
@@ -248,8 +251,8 @@ async function cmdUpgrade(): Promise<number> {
   return 0;
 }
 
-/** The part of setup, upgrade and uninstall that runs as root. */
-async function apply(what: string | undefined, input?: string): Promise<number> {
+/** The part of setup, upgrade, uninstall and "ui enable" that runs as root. */
+async function apply(what: string | undefined, input?: string, page: { port?: number | undefined; proxyUrl?: string | undefined } = {}): Promise<number> {
   const { applySetup, applyUpgrade, applyUninstall } = await import('./install.ts');
   const step = (s: string): void => say(`  ${s}`);
   // Ctrl+C or a closed terminal must not leave a program that is only half replaced.
@@ -258,6 +261,9 @@ async function apply(what: string | undefined, input?: string): Promise<number> 
   else if (what === 'upgrade') applyUpgrade(step);
   else if (what === 'update') await (await import('./update.ts')).updateService();
   else if (what === 'uninstall' || what === 'purge') applyUninstall(what === 'purge', step);
+  else if (what === 'ui-enable') await (await import('./ui/permanent.ts')).enablePage(page, say);
+  else if (what === 'ui-password') (await import('./ui/permanent.ts')).renewPassword(say);
+  else if (what === 'ui-disable') (await import('./ui/permanent.ts')).disablePage(say);
   else throw new Error(`unknown step ${what}`);
   return 0;
 }
@@ -307,9 +313,21 @@ function codeServerAddress(): string {
   return uri;
 }
 
-async function cmdUi(explicit: string | undefined, port: number, proxyUrl: string | undefined): Promise<number> {
-  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('--port needs a number from 0 to 65535');
+/** Turns the page that stays open on or off. It belongs to the installed service, so this always ends up as root. */
+async function cmdPage(action: string, port: number | undefined, proxyUrl: string | undefined): Promise<number> {
+  if (!['enable', 'password', 'disable'].includes(action)) throw new Error(`unknown: hostdog ui ${cleanText(action)}; use enable, password or disable`);
+  const installed = versionAt(INSTALL_DIR);
+  if (!installed) throw new Error('this needs the installed service: run "hostdog setup" first');
+  if (newer(version(), installed)) throw new Error('the installed service is older than this version: run "hostdog upgrade" first');
+  if (proxyUrl) (await import('./ui/proxy.ts')).publicAddress(proxyUrl, port ?? 8377);
+  const options = [...(port === undefined ? [] : ['--port', String(port)]), ...(proxyUrl ? ['--proxy-url', proxyUrl] : [])];
+  return isRoot() ? apply(`ui-${action}`, undefined, { port, proxyUrl }) : sudo(['__apply', `ui-${action}`, ...options], { installed: true });
+}
+
+async function cmdUi(explicit: string | undefined, wantedPort: number | undefined, proxyUrl: string | undefined): Promise<number> {
+  const port = wantedPort ?? 8377;
   const { runUi, RESUME } = await import('./ui/broker.ts');
+  const { PAGE_UNIT_PATH } = await import('./install.ts');
   const resume = process.env[RESUME];
   delete process.env[RESUME];
   // Checked here too, before anyone types a sudo password.
@@ -320,8 +338,22 @@ async function cmdUi(explicit: string | undefined, port: number, proxyUrl: strin
   if (!existsSync(join(INSTALL_DIR, 'dist', 'cli.js'))) throw new Error('hostdog is not installed as a service yet: run "hostdog setup", or edit a file with --config <file>');
   if (!existsSync(join(INSTALL_DIR, 'web', 'index.html'))) throw new Error('the installed service is older than this version: run "hostdog upgrade" first');
   // Saving needs root, so continue in the root-owned copy.
-  if (!isRoot()) return sudo(['ui', '--port', String(port), ...(proxyUrl ? ['--proxy-url', proxyUrl] : [])], { installed: true });
+  if (!isRoot()) return sudo(['ui', ...(wantedPort === undefined ? [] : ['--port', String(port)]), ...(proxyUrl ? ['--proxy-url', proxyUrl] : [])], { installed: true });
+  // It is open already, at a fixed address. With --port, a second one is opened with a link.
+  if (existsSync(PAGE_UNIT_PATH) && wantedPort === undefined && !resume) {
+    (await import('./ui/permanent.ts')).showPage(say);
+    return 0;
+  }
   return runUi({ cli, configPath: SYSTEM_CONFIG, port, service: true, proxyUrl, resume });
+}
+
+/** What hostdog-ui.service runs. */
+async function cmdPageService(): Promise<number> {
+  const { runUi } = await import('./ui/broker.ts');
+  const { PAGE_FILE, readPage } = await import('./ui/page.ts');
+  const page = isRoot() ? readPage() : undefined;
+  if (!page) throw new Error('internal command: use "hostdog ui enable"');
+  return runUi({ cli: fileURLToPath(import.meta.url), configPath: SYSTEM_CONFIG, port: page.port, service: true, proxyUrl: page.proxyUrl ?? undefined, page: PAGE_FILE });
 }
 
 async function main(): Promise<number> {
@@ -335,16 +367,19 @@ async function main(): Promise<number> {
       'dry-run': { type: 'boolean', default: false },
       purge: { type: 'boolean', default: false },
       yes: { type: 'boolean', short: 'y', default: false },
-      port: { type: 'string', default: '8377' },
+      port: { type: 'string' },
       'code-server': { type: 'boolean', default: false },
       'proxy-url': { type: 'string' },
       service: { type: 'boolean', default: false },
+      page: { type: 'string' },
       console: { type: 'boolean', default: false },
       number: { type: 'string', short: 'n', default: '20' },
       help: { type: 'boolean', short: 'h', default: false },
       version: { type: 'boolean', short: 'v', default: false },
     },
   });
+  const port = o.port === undefined ? undefined : Number(o.port);
+  if (port !== undefined && !(Number.isInteger(port) && port >= 0 && port <= 65535)) throw new Error('--port needs a number from 0 to 65535');
   const command = o.version ? 'version' : o.help ? 'help' : (positionals[0] ?? 'help');
   switch (command) {
     case 'help':
@@ -372,14 +407,18 @@ async function main(): Promise<number> {
       }
       return isRoot() ? apply(step) : sudo(['__apply', step]);
     }
-    case 'ui':
-      return cmdUi(o.config, Number(o.port), o['proxy-url'] ?? (o['code-server'] ? codeServerAddress() : undefined));
+    case 'ui': {
+      const proxyUrl = o['proxy-url'] ?? (o['code-server'] ? codeServerAddress() : undefined);
+      return positionals[1] ? cmdPage(positionals[1], port, proxyUrl) : cmdUi(o.config, port, proxyUrl);
+    }
+    case '__ui-service':
+      return cmdPageService();
     case '__ui-server': {
       const { serveUi } = await import('./ui/server.ts');
-      return serveUi({ configPath: o.config!, port: Number(o.port), service: o.service, proxyUrl: o['proxy-url'] });
+      return serveUi({ configPath: o.config!, port: port!, service: o.service, proxyUrl: o['proxy-url'], page: o.page });
     }
     case '__apply':
-      return apply(positionals[1]);
+      return apply(positionals[1], undefined, { port, proxyUrl: o['proxy-url'] });
     case 'alerts': {
       const n = Number(o.number);
       if (!Number.isInteger(n) || n < 1) throw new Error('-n needs a positive number');

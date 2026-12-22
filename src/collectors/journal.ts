@@ -3,13 +3,15 @@ import { createInterface } from 'node:readline';
 import type { Collector, CollectorStatus, Emit, HostEvent } from '../types.ts';
 import { BoundedMap, log } from '../util.ts';
 
-const TAGS = ['sshd', 'sshd-session', 'sudo', 'su', 'useradd', 'usermod', 'groupadd', 'gpasswd', 'passwd', 'chpasswd'];
+const TAGS = ['sshd', 'sshd-session', 'sudo', 'su', 'useradd', 'usermod', 'groupadd', 'gpasswd', 'passwd', 'chpasswd', 'hostdog-ui'];
 const MAX_MESSAGE = 4096;
 
 export interface JournalRecord {
   tag: string;
   /** Set by journald from the kernel, so the sender cannot fake it. */
   uid: number | undefined;
+  /** Also set by journald. Only given for a system service. */
+  unit?: string;
   message: string;
   ts: number;
 }
@@ -47,6 +49,8 @@ export class AuthParser {
       this.failedConnections.set(`${ip}:${port}`, true);
       return ev('ssh.failed', { user, ip, method: 'none', validUser: kind !== 'invalid' });
     }
+
+    if (r.tag === 'hostdog-ui') return r.unit === 'hostdog-ui.service' && msg.includes('wrong password for the page') ? ev('page.login_failed', { message: msg }) : [];
 
     const pam = PAM_FAILURE.exec(msg);
     if (pam) return ev('priv.failed', { tool: pam[1]!, user: pam[2] || pam[3] || 'unknown', reason: 'authentication failure' });
@@ -88,6 +92,7 @@ export function parseJournalLine(line: string): (JournalRecord & { cursor: strin
   return {
     tag: String(j['SYSLOG_IDENTIFIER'] ?? ''),
     uid,
+    ...(typeof j['_SYSTEMD_UNIT'] === 'string' ? { unit: j['_SYSTEMD_UNIT'] } : {}),
     message,
     ts: Math.floor(Number(j['__REALTIME_TIMESTAMP'] ?? Date.now() * 1000) / 1000),
     cursor: String(j['__CURSOR'] ?? ''),

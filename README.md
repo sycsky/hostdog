@@ -37,6 +37,7 @@ hostdog doctor        # check configuration and permissions
 | `hostdog status` | is detection running, and what does it cover |
 | `hostdog alerts -n 50` | recent alerts, including those not sent |
 | `hostdog ui` | settings and alerts in your browser |
+| `hostdog ui enable` | keep that page open all the time, with a password |
 | `hostdog inspect` | have the Agent inspect the whole machine now |
 | `hostdog login` | sign in to Claude Code with your own Claude subscription (`--console`: API billing) |
 | `hostdog upgrade` | update to the newest version, including the installed service |
@@ -134,6 +135,24 @@ This accepts requests for your code-server address as well, requires https, and 
 
 It closes after 15 idle minutes. Stored secrets can be replaced there but never read. Saving restarts the service; if it does not start, the previous settings return. Do not put this page behind a public proxy.
 
+### Keep the page open
+
+With the service installed, the page can stay open at a fixed address that you can bookmark:
+
+```bash
+hostdog ui enable                  # or: hostdog ui enable --code-server
+```
+
+It prints a link for choosing a password, which works once and within 24 hours. From then on you sign in with that password, and each browser stays signed in for 30 days. The page starts with the server and survives updates.
+
+| | |
+|---|---|
+| Change the password or sign out | the key icon at the top right of the page |
+| Forgot the password | `hostdog ui password` prints a new link |
+| Close the page again | `hostdog ui disable` |
+
+It still listens on `127.0.0.1` only, so you reach it through an SSH tunnel or code-server as above. After five wrong passwords in a row, each further try has to wait, from 30 seconds up to 15 minutes, and hostdog raises an alert.
+
 ## Configuration
 
 `/etc/hostdog/config.json`; restart with `sudo systemctl restart hostdog` after a change. `hostdog run` in the foreground applies changes by itself. Every setting is optional, and unknown settings are errors.
@@ -182,7 +201,7 @@ Operators: `eq`, `in`, `prefix`, `regex`, `exists`, `gte`, `lte`, combined with 
 - The service runs as its own user with two read-only privileges (`CAP_DAC_READ_SEARCH`, `CAP_SYS_PTRACE`) in a systemd sandbox. The system calls that could modify other processes are blocked.
 - Its code is copied to `/opt/hostdog`, where only root can write. npm directories are often writable by a normal user, who could otherwise take over the service.
 - The Agent gets no tools and none of those privileges. Evidence is passed as untrusted data, and its answer must match a fixed format.
-- The settings page is off until you run `hostdog ui`. Its web server runs as the `hostdog` user; only a small process that validates and saves settings keeps root.
+- The settings page is off until you run `hostdog ui`, and only stays open after `hostdog ui enable`. Its web server runs as the `hostdog` user; only a small process that saves settings and installs updates keeps root.
 - No runtime dependencies and no install scripts.
 
 See [SECURITY.md](SECURITY.md) for the threat model.

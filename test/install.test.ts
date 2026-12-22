@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { defaultConfig } from '../src/config.ts';
-import { installFiles, refuseOlder, replaceFiles, unitFile, UNIT_PATH, writeConfigFile } from '../src/install.ts';
+import { installFiles, PAGE_UNIT_PATH, pageUnitFile, refuseOlder, replaceFiles, unitFile, UNIT_PATH, writeConfigFile } from '../src/install.ts';
 
 const temp = (fn: (dir: string) => void) => {
   const dir = mkdtempSync(join(tmpdir(), 'hostdog-'));
@@ -63,7 +63,9 @@ test('an upgrade that does not start is undone', () => {
     const program = join(root, 'opt/hostdog/dist/cli.js');
     mkdirSync(join(root, 'etc/systemd/system'), { recursive: true });
     replaceFiles(() => {}, root, src, node);
+    assert.ok(!existsSync(join(root, PAGE_UNIT_PATH)), 'the page stays closed unless someone asked for it');
     writeFileSync(join(root, UNIT_PATH), 'old unit');
+    writeFileSync(join(root, PAGE_UNIT_PATH), 'old page unit');
     writeFileSync(join(src, 'dist', 'cli.js'), 'console.log("v2")');
     const seen: string[] = [];
     const restart = () => {
@@ -73,7 +75,9 @@ test('an upgrade that does not start is undone', () => {
     assert.throws(() => replaceFiles(restart, root, src, node), /did not stay up; the previous version is running again/);
     assert.deepEqual(seen, ['console.log("v2")', 'console.log("ok")']);
     assert.equal(readFileSync(join(root, UNIT_PATH), 'utf8'), 'old unit');
+    assert.equal(readFileSync(join(root, PAGE_UNIT_PATH), 'utf8'), 'old page unit');
     replaceFiles(() => {}, root, src, node);
+    assert.equal(readFileSync(join(root, PAGE_UNIT_PATH), 'utf8'), pageUnitFile(process.execPath));
     assert.match(readFileSync(program, 'utf8'), /v2/);
     assert.ok(!existsSync(join(root, 'opt/hostdog.old')) && !existsSync(join(root, 'opt/hostdog.new')));
   });
@@ -103,13 +107,14 @@ test('the configuration file is not readable by others', () => {
   });
 });
 
-test('systemd accepts the unit', { skip: spawnSync('systemd-analyze', ['--version']).status === 0 ? false : 'systemd-analyze not found' }, () => {
+test('systemd accepts the units', { skip: spawnSync('systemd-analyze', ['--version']).status === 0 ? false : 'systemd-analyze not found' }, () => {
   temp((dir) => {
-    const f = join(dir, 'hostdog.service');
-    // Point at a file that exists here; the real path only exists after installation.
-    writeFileSync(f, unitFile('/usr/bin/env').replace('Documentation=', 'Documentation=https://example.com '));
-    const r = spawnSync('systemd-analyze', ['verify', '--man=no', f], { encoding: 'utf8' });
-    const about = (r.stderr + r.stdout).split('\n').filter((l) => l.includes('hostdog.service'));
-    assert.deepEqual(about, []);
+    for (const [name, text] of [['hostdog.service', unitFile('/usr/bin/env')], ['hostdog-ui.service', pageUnitFile('/usr/bin/env')]] as const) {
+      const f = join(dir, name);
+      // Point at a file that exists here; the real path only exists after installation.
+      writeFileSync(f, text.replace('Documentation=', 'Documentation=https://example.com '));
+      const r = spawnSync('systemd-analyze', ['verify', '--man=no', f], { encoding: 'utf8' });
+      assert.deepEqual((r.stderr + r.stdout).split('\n').filter((l) => l.includes(name)), []);
+    }
   });
 });

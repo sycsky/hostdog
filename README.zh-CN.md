@@ -37,6 +37,7 @@ hostdog doctor        # 检查配置和权限
 | `hostdog status` | 检测是否在运行、覆盖了哪些方面 |
 | `hostdog alerts -n 50` | 最近的告警，包括未发送的 |
 | `hostdog ui` | 在浏览器中查看告警、修改设置 |
+| `hostdog ui enable` | 让这个网页一直开着，用密码登录 |
 | `hostdog inspect` | 让 Agent 立即巡检整台机器 |
 | `hostdog login` | 用自己的 Claude 订阅账号登录 Claude Code（`--console`：按 API 用量计费） |
 | `hostdog upgrade` | 更新到最新版本，包括已安装的服务 |
@@ -134,6 +135,24 @@ hostdog ui --code-server
 
 闲置 15 分钟后自动关闭。已保存的密钥可以替换，但页面上读不出来。保存后会重启服务；如果启动失败，会恢复原设置。请不要通过公网代理暴露这个页面。
 
+### 让网页一直开着
+
+装成系统服务后，可以让网页一直开着，地址固定，能存为书签：
+
+```bash
+hostdog ui enable                  # 用 code-server 时：hostdog ui enable --code-server
+```
+
+它会给出一个设置密码的链接，24 小时内有效，只能用一次。以后用这个密码登录，每个浏览器登录后 30 天内不用再输。网页随服务器启动，更新后也不用重新登录。
+
+| | |
+|---|---|
+| 修改密码、退出登录 | 网页右上角的钥匙图标 |
+| 忘记密码 | 运行 `hostdog ui password`，获取新链接 |
+| 关闭网页 | `hostdog ui disable` |
+
+它仍然只监听 `127.0.0.1`，所以还是要通过上面的 SSH 隧道或 code-server 访问。连续输错 5 次后，每次再试都要等待，从 30 秒逐步增加到 15 分钟，同时会发出告警。
+
 ## 配置文件
 
 配置文件是 `/etc/hostdog/config.json`，修改后运行 `sudo systemctl restart hostdog` 生效；用 `hostdog run` 在前台运行时会自动生效。所有设置都可省略；写错名称会直接报错。
@@ -182,7 +201,7 @@ hostdog ui --code-server
 - 服务以专用用户运行，只有两项用于读取的特权（`CAP_DAC_READ_SEARCH`、`CAP_SYS_PTRACE`），并受 systemd 沙箱限制。能改动其他进程的系统调用已被禁用。
 - 程序会复制到只有 root 可写的 `/opt/hostdog`。npm 目录往往普通用户可写，直接运行其中的代码会让该用户有机会接管服务。
 - Agent 没有任何工具，也拿不到上述特权。证据按不可信数据传入，输出必须符合固定格式。
-- 设置页面只在运行 `hostdog ui` 时打开。网页服务以 `hostdog` 用户运行，只有一个负责校验和保存设置的小进程保留 root 权限。
+- 设置页面只在运行 `hostdog ui` 时打开，运行过 `hostdog ui enable` 才会一直开着。网页服务以 `hostdog` 用户运行，只有一个负责保存设置和安装更新的小进程保留 root 权限。
 - 没有运行时依赖，也没有安装脚本。
 
 威胁模型见 [SECURITY.md](SECURITY.md)（英文）。

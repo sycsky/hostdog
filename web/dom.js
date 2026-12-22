@@ -65,6 +65,20 @@ export function dialog(kind, label, onclose = () => {}) {
   return el;
 }
 
+/** What stays in the browser after the tab is closed. Browsers may block it. */
+const blocked = (fn) => {
+  try {
+    return fn();
+  } catch {
+    return null;
+  }
+};
+export const storage = {
+  get: (k) => blocked(() => localStorage.getItem(k)),
+  set: (k, v) => blocked(() => localStorage.setItem(k, v)),
+  remove: (k) => blocked(() => localStorage.removeItem(k)),
+};
+
 export async function copy(text, button) {
   try {
     await navigator.clipboard.writeText(text);

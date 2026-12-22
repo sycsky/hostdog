@@ -2,6 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { isSeverity } from './types.ts';
 import type { FieldValue, Fields, Localized, Severity } from './types.ts';
+import { log } from './util.ts';
 
 const OPS = ['eq', 'in', 'regex', 'prefix', 'exists', 'gte', 'lte'] as const;
 type Op = (typeof OPS)[number];
@@ -159,6 +160,12 @@ export function compileRule(raw: unknown, source = 'rule'): CompiledRule {
   return rule;
 }
 
+const warned = new Set<string>();
+function warnOnce(message: string): void {
+  if (!warned.has(message)) log('warn', message);
+  warned.add(message);
+}
+
 /** Built-in rules first, then every *.json in `extraDir`; a rule with the same id replaces the earlier one. */
 export function loadRules(builtinFile: string, extraDir: string | undefined, disabled: string[]): CompiledRule[] {
   const byId = new Map<string, CompiledRule>();
@@ -167,7 +174,10 @@ export function loadRules(builtinFile: string, extraDir: string | undefined, dis
     try {
       files.push(...readdirSync(extraDir).filter((f) => f.endsWith('.json')).sort().map((f) => join(extraDir, f)));
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+      const { code } = e as NodeJS.ErrnoException;
+      // Where the service is installed, only it may read its settings. Someone else can still use the built-in rules.
+      if (code === 'EACCES') warnOnce(`no permission to read ${extraDir}: using the built-in rules only`);
+      else if (code !== 'ENOENT') throw e;
     }
   }
   for (const file of files) {

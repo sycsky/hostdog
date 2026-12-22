@@ -30,10 +30,12 @@ const step = async (name, fn) => {
   }
 };
 
-// Packages of this source as three versions, asking the stand-in instead of npm. 9.0.2 passes the first check and then does not run.
+// Packages of this source as several versions, asking the stand-in instead of npm. 9.0.2 and 9.0.4 pass the first check, and
+// then the monitor of the one and the page of the other do not run.
 mkdirSync(join(dir, 'reg'));
 sh(`cp -r dist web rules package.json LICENSE README.md README.zh-CN.md SECURITY.md CHANGELOG.md ${dir}/ && cd ${dir} && sed -i "s#'https://registry.npmjs.org'#'http://127.0.0.1:${PORT}'#" dist/update.js && grep -q ${PORT} dist/update.js
-for v in 9.0.0 9.0.1 9.0.2; do npm version $v --no-git-tag-version --silent >/dev/null; if [ $v = 9.0.2 ]; then echo 'throw new Error("made to fail");' > dist/daemon.js; fi; npm pack --ignore-scripts --silent --pack-destination reg >/dev/null; done`);
+cp -r dist good
+for v in 9.0.0 9.0.1 9.0.2 9.0.3 9.0.4; do npm version $v --no-git-tag-version --silent >/dev/null; rm -rf dist; cp -r good dist; case $v in 9.0.2) f=daemon.js;; 9.0.4) f=ui/server.js;; *) f=;; esac; if [ -n "$f" ]; then echo 'throw new Error("made to fail");' > dist/$f; fi; npm pack --ignore-scripts --silent --pack-destination reg >/dev/null; done`);
 const offer = (v) => writeFileSync(join(dir, 'reg/latest'), v);
 offer('9.0.0');
 const registry = spawn(process.execPath, ['test/service/registry.mjs', join(dir, 'reg'), String(PORT)], { stdio: 'inherit' });
@@ -46,7 +48,7 @@ const hook = createServer((q, r) => {
 const got = (text) => messages.some((m) => m.includes(text));
 
 const version = () => JSON.parse(readFileSync('/opt/hostdog/package.json', 'utf8')).version;
-const active = () => spawnSync('systemctl', ['is-active', '--quiet', 'hostdog']).status === 0;
+const active = (unit = 'hostdog') => spawnSync('systemctl', ['is-active', '--quiet', unit]).status === 0;
 const status = () => JSON.parse(sh('hostdog status --json || true'));
 
 let ui;
@@ -150,17 +152,80 @@ await step('the command line: an old copy cannot take the service back; upgrade 
   assert.match(r.stderr, /newer \(9\.0\.1\)/);
 });
 
-await step('uninstall leaves nothing behind', async () => {
+const PASSWORD = 'throwaway machine 42';
+await step('ui enable keeps the page open: a link sets the password, then the password signs in', async () => {
   const closed = new Promise((r) => ui.on('exit', r));
+  assert.match(spawnSync('hostdog', ['ui', 'enable'], { encoding: 'utf8' }).stderr, /port 8377 is in use/);
+  assert.equal(sh('ls /etc/systemd/system/hostdog-ui.service 2>/dev/null | wc -l || true'), '0');
   sh("sudo pkill -INT -f '[c]li.js ui' || true");
   await closed;
+  const setup = /#setup=([\w-]+)/.exec(sh('hostdog ui enable'))[1];
+  assert.ok(active('hostdog-ui'));
+  assert.equal(sh('systemctl is-enabled hostdog-ui'), 'enabled');
+  assert.equal(sh("ps -o user= -p $(pgrep -f '[_]_ui-server' | head -1)"), 'hostdog');
+  assert.equal(sh("sudo grep CapEff /proc/$(pgrep -f '[_]_ui-server' | head -1)/status").split(/\s+/)[1], '0000000000000000');
+  assert.equal(sh("sudo stat -c '%a %U:%G' /etc/hostdog/ui.json"), '640 root:hostdog');
+  session = undefined;
+  assert.equal((await call('GET', '/api/state')).signIn, 'setup');
+  assert.equal((await call('POST', '/api/password', { setup, password: PASSWORD })).ok, true);
+  assert.equal((await call('POST', '/api/password', { setup, password: PASSWORD })).code, 'link');
+  session = (await call('POST', '/api/login', { password: PASSWORD })).session;
+  assert.equal((await call('GET', '/api/state')).access, 'password');
+  assert.equal(sh(`sudo cat /etc/hostdog/ui.json | grep -c '${PASSWORD}' || true`), '0');
+  assert.match(sh('hostdog ui'), /http:\/\/127\.0\.0\.1:8377\//);
+  console.log(sh('hostdog doctor | grep "web page"'));
+});
+
+await step('that page saves settings, and wrong passwords raise an alert', async () => {
+  const { config: c, revision } = await call('GET', '/api/state');
+  const edit = { revision, lang: c.lang, minNotify: 'medium', digestHour: c.digestHour, disabledRules: c.disabledRules, channels: c.channels.map((x) => ({ keep: x.keep, type: x.type })), agent: { backend: 'none', maxPerHour: c.agent.maxPerHour, maxBudgetUsd: c.agent.maxBudgetUsd }, inspection: c.inspection };
+  assert.deepEqual(await call('POST', '/api/config', edit), { ok: true, restarted: true });
+  for (let i = 0; i < 5; i++) assert.equal((await call('POST', '/api/login', { password: 'guess' })).code, 'wrong');
+  assert.equal((await call('POST', '/api/login', { password: PASSWORD })).code, 'wait');
+  await wait('the alert about guessing', () => got('guessing the password'));
+  assert.equal((await call('GET', '/api/state')).config.minNotify, 'medium', 'whoever is signed in is not locked out');
+});
+
+await step('one click in that page updates the monitor and the page, which stays signed in', async () => {
+  const pid = sh('systemctl show hostdog-ui -p MainPID --value');
+  await update('9.0.3');
+  const s = await wait('the new version', async () => { const x = await call('GET', '/api/state').catch(() => undefined); return x?.version === '9.0.3' && x; }, 90);
+  assert.equal(s.access, 'password');
+  assert.notEqual(sh('systemctl show hostdog-ui -p MainPID --value'), pid);
+  assert.ok(active() && active('hostdog-ui'));
+  assert.equal(sh('ls -d /opt/hostdog*'), '/opt/hostdog');
+});
+
+await step('hostdog upgrade takes back a version whose page does not run', async () => {
+  offer('9.0.4');
+  const r = spawnSync('hostdog', ['upgrade'], { encoding: 'utf8' });
+  assert.match(r.stderr, /did not stay up.*hostdog-ui.*previous version is running again/s);
+  assert.equal(version(), '9.0.3');
+  assert.ok(active() && active('hostdog-ui'));
+  assert.equal((await call('GET', '/api/state')).version, '9.0.3');
+});
+
+await step('a new password by link; ui disable closes the page', async () => {
+  const setup = /#setup=([\w-]+)/.exec(sh('hostdog ui password'))[1];
+  assert.ok((await call('GET', '/api/state')).version, 'the old password counts until then');
+  assert.equal((await call('POST', '/api/password', { setup, password: `${PASSWORD} b` })).ok, true);
+  assert.equal((await call('GET', '/api/state')).signIn, 'password');
+  sh('hostdog ui disable');
+  assert.equal(sh('sudo ls /etc/hostdog/ui.json /etc/systemd/system/hostdog-ui.service 2>/dev/null | wc -l || true'), '0');
+  await assert.rejects(call('GET', '/api/state'));
+  assert.ok(active());
+  sh('hostdog ui enable --port 8380');
+  assert.ok(active('hostdog-ui'));
+});
+
+await step('uninstall leaves nothing behind', async () => {
   sh('hostdog uninstall --purge --yes');
-  assert.ok(!active());
-  assert.equal(sh('ls -d /opt/hostdog* /etc/hostdog /var/lib/hostdog /etc/systemd/system/hostdog.service 2>/dev/null | wc -l || true'), '0');
+  assert.ok(!active() && !active('hostdog-ui'));
+  assert.equal(sh('ls -d /opt/hostdog* /etc/hostdog /var/lib/hostdog /etc/systemd/system/hostdog.service /etc/systemd/system/hostdog-ui.service 2>/dev/null | wc -l || true'), '0');
   assert.notEqual(spawnSync('id', ['hostdog']).status, 0);
 });
 
-if (failed) console.log(sh('sudo journalctl -u hostdog -n 60 --no-pager || true'));
+if (failed) console.log(sh('sudo journalctl -u hostdog -u hostdog-ui -n 90 --no-pager || true'));
 console.log(failed ? `${failed} FAILED` : 'all passed');
 registry.kill();
 hook.close();

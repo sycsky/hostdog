@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 (2026-12-22)
+
+- `hostdog ui enable` keeps the page open at a fixed address, with a password instead of a one-time link. `hostdog ui password` makes a link for a new password, `hostdog ui disable` closes the page. It is off unless you enable it.
+- Repeated wrong passwords on that page are slowed down and raise an alert.
+- An open page reconnects by itself after a restart or a network problem, and keeps unsaved changes.
+- Fixed: `hostdog scan` and `hostdog run` failed for normal users on a machine where the service is installed.
+
 ## 0.2.0 (2026-12-22)
 
 - Update with one click in `hostdog ui`, or with `hostdog upgrade`. Only versions built by the public repository are accepted, and the previous version comes back if the new one does not start.

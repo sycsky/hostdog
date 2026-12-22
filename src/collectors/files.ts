@@ -33,6 +33,7 @@ export const DEFAULT_PATHS = [
   '/etc/systemd/system/*.path',
   '/etc/systemd/system/*/*.conf',
   '/etc/hostdog/config.json',
+  '/etc/hostdog/ui.json',
   '/etc/hostdog/rules.d/*',
 ];
 

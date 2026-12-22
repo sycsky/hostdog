@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { Engine } from '../src/engine.ts';
 import { compileRule, loadRules, RuleError } from '../src/rules.ts';
@@ -119,4 +122,15 @@ test('a hidden reverse shell in a multi-line file is found', () => {
   assert.deepEqual(fire('file.modified', { path: '/etc/cron.daily/backup', added }), ['malicious-persistence', 'cron-changed']);
   const harmless = ['PATH=/usr/bin', '# uses nc to check the port', 'logrotate -e x', 'exec sh run.sh'].join('\n');
   assert.deepEqual(fire('file.modified', { path: '/etc/cron.daily/backup', added: harmless }), ['cron-changed']);
+});
+
+test('someone who may not read the settings of the service can still use the built-in rules', { skip: process.getuid!() === 0 ? 'root can read everything' : false }, () => {
+  const dir = mkdtempSync(join(tmpdir(), 'hostdog-'));
+  try {
+    mkdirSync(join(dir, 'rules.d'), { mode: 0o000 });
+    assert.equal(loadRules(FILE, join(dir, 'rules.d'), []).length, loadRules(FILE, undefined, []).length);
+  } finally {
+    chmodSync(join(dir, 'rules.d'), 0o700); // or it cannot be removed
+    rmSync(dir, { recursive: true });
+  }
 });

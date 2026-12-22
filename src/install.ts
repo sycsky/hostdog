@@ -8,6 +8,10 @@ import { errorText } from './util.ts';
 
 export const USER = 'hostdog';
 export const UNIT_PATH = '/etc/systemd/system/hostdog.service';
+const UNIT = 'hostdog.service';
+/** The page that stays open. Installed only by "hostdog ui enable". */
+export const PAGE_UNIT = 'hostdog-ui.service';
+export const PAGE_UNIT_PATH = `/etc/systemd/system/${PAGE_UNIT}`;
 const SHIPPED = ['dist', 'rules', 'web', 'package.json', 'LICENSE'];
 
 export function unitFile(node: string): string {
@@ -65,6 +69,54 @@ WantedBy=multi-user.target
 `;
 }
 
+export function pageUnitFile(node: string): string {
+  return `[Unit]
+Description=hostdog web page
+Documentation=https://www.npmjs.com/package/hostdog
+After=network.target hostdog.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+# Keeps root only to save settings and to install updates. The web server is a second process with the rights of
+# the "${USER}" user, without any privileges.
+ExecStart=${node} ${INSTALL_DIR}/dist/cli.js __ui-service
+Restart=always
+RestartSec=2
+SyslogIdentifier=hostdog-ui
+UMask=0077
+
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_FSETID CAP_KILL CAP_SETGID CAP_SETUID
+NoNewPrivileges=yes
+SystemCallFilter=~@debug @mount @module @reboot @swap @raw-io @obsolete @cpu-emulation
+SystemCallErrorNumber=EPERM
+SystemCallArchitectures=native
+
+ProtectSystem=yes
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+
+Nice=5
+MemoryHigh=768M
+MemoryMax=1G
+TasksMax=256
+
+[Install]
+WantedBy=multi-user.target
+`;
+}
+
 /** Use the system's Node when only root can change it, so that it keeps getting updates. Otherwise keep a private copy. */
 export function nodeSource(execPath = process.execPath): { path: string; copy: boolean } {
   const real = realpathSync(execPath);
@@ -109,20 +161,24 @@ export function installFiles(prefix = '', source = PACKAGE_ROOT, node = nodeSour
   return nodePath;
 }
 
+/** Writes the monitor's unit, and that of the page if the page is kept open. */
+function writeUnits(nodePath: string, prefix = ''): void {
+  writeFileSync(prefix + UNIT_PATH, unitFile(nodePath), { mode: 0o644 });
+  if (existsSync(prefix + PAGE_UNIT_PATH)) writeFileSync(prefix + PAGE_UNIT_PATH, pageUnitFile(nodePath), { mode: 0o644 });
+}
+
 /** Installs this version, and puts the previous one back if `restart` throws. */
 export function replaceFiles(restart: () => void, prefix = '', source = PACKAGE_ROOT, node = nodeSource()): void {
   const target = prefix + INSTALL_DIR;
-  const unit = prefix + UNIT_PATH;
-  const oldUnit = existsSync(unit) ? readFileSync(unit) : undefined;
-  const nodePath = installFiles(prefix, source, node, true);
-  writeFileSync(unit, unitFile(nodePath), { mode: 0o644 });
+  const oldUnits = [UNIT_PATH, PAGE_UNIT_PATH].map((p) => prefix + p).filter((p) => existsSync(p)).map((p) => [p, readFileSync(p)] as const);
+  writeUnits(installFiles(prefix, source, node, true), prefix);
   try {
     restart();
   } catch (e) {
-    if (!existsSync(`${target}.old`) || !oldUnit) throw e;
+    if (!existsSync(`${target}.old`) || !oldUnits.length) throw e;
     rmSync(target, { recursive: true, force: true });
     renameSync(`${target}.old`, target);
-    writeFileSync(unit, oldUnit, { mode: 0o644 });
+    for (const [path, text] of oldUnits) writeFileSync(path, text, { mode: 0o644 });
     let outcome = 'the previous version is running again';
     try {
       restart();
@@ -140,13 +196,13 @@ export function refuseOlder(prefix = '', source = PACKAGE_ROOT): void {
   if (ours && installed && newer(installed, ours)) throw new Error(`the installed service is newer (${installed}) than this copy of hostdog (${ours}): run "npm install -g hostdog@latest" first`);
 }
 
-function must(command: string, args: string[]): string {
+export function must(command: string, args: string[]): string {
   const r = spawnSync(command, args, { encoding: 'utf8' });
   if (r.status !== 0) throw new Error(`${command} ${args.join(' ')} failed: ${(r.stderr || r.error?.message || '').trim()}`);
   return r.stdout.trim();
 }
 
-function requireRoot(): void {
+export function requireRoot(): void {
   if (process.getuid?.() !== 0) throw new Error('this step needs root');
 }
 
@@ -182,20 +238,33 @@ export function applySetup(cfg: Config, say: (s: string) => void): void {
   say(`writing ${SYSTEM_CONFIG}`);
   writeConfigFile(cfg, SYSTEM_CONFIG, gid);
   say(`installing to ${INSTALL_DIR}`);
-  writeFileSync(UNIT_PATH, unitFile(installFiles()), { mode: 0o644 });
+  writeUnits(installFiles());
   must('systemctl', ['daemon-reload']);
-  must('systemctl', ['enable', 'hostdog.service']);
-  say('starting hostdog.service');
-  restartService();
+  must('systemctl', ['enable', UNIT]);
+  say(`starting ${UNIT}`);
+  restartUnits([UNIT, ...pageToRestart()]);
 }
 
-/** Throws if the service does not stay up. */
-export function restartService(): void {
-  must('systemctl', ['restart', 'hostdog.service']);
-  // Restart=always hides a crash loop, so look again after a moment.
+const isActive = (unit: string): boolean => spawnSync('systemctl', ['is-active', '--quiet', unit]).status === 0;
+
+/** Throws if one of the services does not stay up. */
+export function restartUnits(units: string[]): void {
+  for (const unit of units) must('systemctl', ['restart', unit]);
+  const pid = (unit: string): string => must('systemctl', ['show', unit, '-p', 'MainPID', '--value']);
+  const before = new Map(units.map((unit) => [unit, pid(unit)]));
+  // Restart=always hides a crash loop, so look again after a moment. It must still be the same process.
   spawnSync('sleep', ['4']);
-  if (spawnSync('systemctl', ['is-active', '--quiet', 'hostdog.service']).status !== 0)
-    throw new Error('the service did not stay up; see: journalctl -u hostdog -n 50');
+  for (const unit of units) if (!isActive(unit) || pid(unit) !== before.get(unit)) throw new Error(`the service did not stay up; see: journalctl -u ${unit.replace('.service', '')} -n 50`);
+}
+export const restartService = (): void => restartUnits([UNIT]);
+
+/**
+ * The page's service, if it is running. Not when the page itself asked for the update: restarting its service would
+ * end this process half-way. It restarts by itself afterwards.
+ */
+function pageToRestart(): string[] {
+  const inside = readFileSync('/proc/self/cgroup', 'utf8').includes(`/${PAGE_UNIT}`);
+  return !inside && existsSync(PAGE_UNIT_PATH) && isActive(PAGE_UNIT) ? [PAGE_UNIT] : [];
 }
 
 /** Runs as root. */
@@ -203,18 +272,19 @@ export function applyUpgrade(say: (s: string) => void): void {
   requireRoot();
   if (!existsSync(SYSTEM_CONFIG)) throw new Error('hostdog is not set up yet: run "hostdog setup"');
   refuseOlder();
-  say(`installing to ${INSTALL_DIR} and restarting hostdog.service`);
+  const units = [UNIT, ...pageToRestart()];
+  say(`installing to ${INSTALL_DIR} and restarting ${units.join(' and ')}`);
   replaceFiles(() => {
     must('systemctl', ['daemon-reload']);
-    restartService();
+    restartUnits(units);
   });
 }
 
 /** Runs as root. */
 export function applyUninstall(purge: boolean, say: (s: string) => void): void {
   requireRoot();
-  spawnSync('systemctl', ['disable', '--now', 'hostdog.service'], { stdio: 'ignore' });
-  rmSync(UNIT_PATH, { force: true });
+  spawnSync('systemctl', ['disable', '--now', PAGE_UNIT, UNIT], { stdio: 'ignore' });
+  for (const path of [PAGE_UNIT_PATH, UNIT_PATH]) rmSync(path, { force: true });
   spawnSync('systemctl', ['daemon-reload'], { stdio: 'ignore' });
   rmSync(INSTALL_DIR, { recursive: true, force: true });
   say('service and program removed');

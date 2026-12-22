@@ -84,7 +84,13 @@ export const T = {
     conflict: '配置文件刚被别处修改过。请放弃改动，重新载入后再改。', rolledBack: '服务无法用新配置启动，已恢复原配置：', invalid: '没有保存：',
     need: { url: '请填写以 https:// 开头的地址', token: '请填写有效的 Bot Token', chatId: '请填写 Chat ID', keyName: '变量名要以 _API_KEY 结尾，只用大写字母、数字和下划线', key: '请填写 API Key，或改用 Claude 账号登录', account: '请先登录 Claude 账号', agree: '需要先同意发送数据', path: '请选择一个可用的程序', number: '请填写范围内的数字' }, fix: '请先修正标出的内容。',
     closedTitle: '页面已关闭', closedText: '闲置 15 分钟后会自动关闭。请在服务器上重新运行：', proxyTitle: 'code-server 登录已过期', proxyText: '请重新登录 code-server，再刷新本页。未保存的改动会丢失。', linkTitle: '需要新的链接', linkText: '链接只能使用一次。请在服务器上重新运行下面的命令，再打开它给出的链接：',
-    failed: '读取失败：', retry: '重试',
+    failed: '读取失败：', retry: '重试', reload: '重新载入', offline: '和服务器的连接断开了，恢复后会自动继续。', reconnecting: '正在重连…', lostTitle: '暂时连不上服务器', lostText: '网页服务可能正在重启，或者网络断开了。',
+    gate: {
+      menu: '密码与登录', title: '登录 hostdog', text: '输入这个网页的密码。', password: '密码', signIn: '登录', signOut: '退出登录',
+      setTitle: '设置密码', setText: '以后打开这个网页，用它登录。', set: '设置密码并进入', fresh: '新密码', again: '再输一次', rule: '至少 10 个字符。', current: '当前密码', change: '修改密码', changed: '密码已修改，其他浏览器需要重新登录。', about: '登录后，这个浏览器 30 天内不用再输密码。',
+      wrong: '密码不对。', wait: (s) => `输错太多次，请 ${s}后再试。`, seconds: (n) => `${n} 秒`, minutes: (n) => `${n} 分钟`, differ: '两次输入的密码不一样。', short: '密码太短，至少要 10 个字符。', long: '密码太长，最多 200 个字符。', simple: '这个密码太容易猜到，请换一个。',
+      link: '这个链接已经失效。请在服务器上运行 hostdog ui password，获取新的链接。', usedTitle: '链接已经失效', usedText: '设置密码的链接只能用一次，24 小时内有效。需要新链接时，请在服务器上运行：', noneTitle: '还没有设置密码', noneText: '请在服务器上运行下面的命令，打开它给出的链接来设置密码：',
+    },
   },
   en: {
     nav: { overview: 'Overview', alerts: 'Alerts', inspect: 'Daily inspection', channels: 'Channels', agent: 'Agent', rules: 'Rules' }, navShort: { overview: 'Overview', alerts: 'Alerts', inspect: 'Inspect', channels: 'Channels', agent: 'Agent', rules: 'Rules' },
@@ -171,6 +177,12 @@ export const T = {
     conflict: 'The configuration file was just changed elsewhere. Discard your changes to load it, then edit again.', rolledBack: 'The service did not start with the new settings, so the old ones were restored: ', invalid: 'Not saved: ',
     need: { url: 'Enter an address that starts with https://', token: 'Enter a valid bot token', chatId: 'Enter the chat ID', keyName: 'Use capitals, digits and underscores, ending in _API_KEY', key: 'Enter an API key, or sign in with a Claude account', account: 'Sign in to Claude first', agree: 'Agree to send the data first', path: 'Choose a program that can be used', number: 'Enter a number in range' }, fix: 'Correct the marked entries first.',
     closedTitle: 'This page has closed', closedText: 'It closes after 15 idle minutes. Run this on the server again:', proxyTitle: 'Your code-server login has expired', proxyText: 'Sign in to code-server again, then reload this page. Unsaved changes will be lost.', linkTitle: 'A new link is needed', linkText: 'Each link works once. Run this on the server, then open the link it prints:',
-    failed: 'Could not load: ', retry: 'Try again',
+    failed: 'Could not load: ', retry: 'Try again', reload: 'Reload', offline: 'The connection to the server was lost. This page continues when it is back.', reconnecting: 'Reconnecting…', lostTitle: 'The server cannot be reached', lostText: 'The page may be restarting, or the network is down.',
+    gate: {
+      menu: 'Password and sign-in', title: 'Sign in to hostdog', text: 'Enter the password of this page.', password: 'Password', signIn: 'Sign in', signOut: 'Sign out',
+      setTitle: 'Choose a password', setText: 'You will use it to open this page from now on.', set: 'Set password and continue', fresh: 'New password', again: 'New password again', rule: 'At least 10 characters.', current: 'Current password', change: 'Change password', changed: 'Password changed. Other browsers have to sign in again.', about: 'After signing in, this browser does not ask again for 30 days.',
+      wrong: 'Wrong password. ', wait: (s) => `Too many wrong passwords. Try again in ${s}.`, seconds: (n) => `${n} seconds`, minutes: (n) => `${n} ${n === 1 ? 'minute' : 'minutes'}`, differ: 'The two passwords are different.', short: 'Too short: use at least 10 characters.', long: 'Too long: use at most 200 characters.', simple: 'This password is too easy to guess. Choose another one.',
+      link: 'This link no longer works. Run hostdog ui password on the server to get a new one.', usedTitle: 'This link no longer works', usedText: 'A link for choosing a password works once, within 24 hours. For a new one, run this on the server:', noneTitle: 'No password yet', noneText: 'Run this on the server and open the link it prints to choose one:',
+    },
   },
 };

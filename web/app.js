@@ -1,4 +1,4 @@
-import { button, copy, dialog, flat, h, icon, iconButton, logo, toast } from './dom.js';
+import { button, copy, dialog, flat, h, icon, iconButton, logo, storage, toast } from './dom.js';
 import { T } from './i18n.js';
 
 const LEVELS = ['critical', 'high', 'medium', 'low'];
@@ -14,7 +14,10 @@ const app = document.getElementById('app');
 const proxied = location.protocol === 'https:';
 
 let lang = sessionStorage.getItem('lang') ?? (navigator.language.startsWith('zh') ? 'zh' : 'en');
-let session = sessionStorage.getItem('session');
+// A page opened with a link is signed in for this tab only. With a password, the browser stays signed in.
+// The path is part of the name, because pages behind the same code-server share their storage.
+const LASTING = `hostdog-session ${location.pathname}`;
+let session = sessionStorage.getItem('session') ?? storage.get(LASTING);
 let data; // what the server reported
 let draft; // what the form holds
 let clean = ''; // draft as loaded, to tell whether something changed
@@ -28,6 +31,7 @@ let agreed = false;
 let showErrors = false;
 let customModel = false;
 let updating = false; // from the click until the new version answers
+let offline = false; // the server did not answer the last time
 let trial = null; // last connection test: { state, text, detail }
 let account = { path: null, info: undefined }; // info: undefined = loading, null = unknown
 const tests = new Map(); // channel -> { state, text }
@@ -49,7 +53,7 @@ function ago(ts) {
 /* ---- talking to the server ---- */
 
 class Closed extends Error {}
-class SignedOut extends Error {}
+class SignedOut extends Error {} // its message says how to sign in: "link", "password" or "setup"
 
 async function call(method, path, body, background = false) {
   let res;
@@ -65,8 +69,8 @@ async function call(method, path, body, background = false) {
   // Without this header the answer is from code-server or a gateway: hostdog has closed, or a login has expired.
   // Gateways such as Authelia redirect to their login page instead of answering 401.
   if (!res.headers.has('x-hostdog')) throw new Closed(res.status === 401 || res.redirected ? 'login' : '');
-  if (res.status === 401 || res.status === 410) throw new SignedOut();
   const json = await res.json();
+  if (res.status === 401 || res.status === 410) throw new SignedOut(json.signIn ?? 'link');
   if (!res.ok) throw new Error(json.error);
   return json;
 }
@@ -75,23 +79,137 @@ async function guard(fn) {
   try {
     await fn();
   } catch (e) {
-    if (e instanceof Closed && e.message === 'login') dead(t().proxyTitle, t().proxyText, true);
+    if (e instanceof Closed && e.message === 'login') dead(t().proxyTitle, t().proxyText, button(t().reload, { cls: 'main', onclick: () => location.reload() }, 'refresh-cw'));
+    else if (e instanceof Closed && data?.access === 'password' && draft) lost();
+    else if (e instanceof Closed && storage.get(LASTING)) dead(t().lostTitle, t().lostText, button(t().retry, { cls: 'main', onclick: () => location.reload() }, 'refresh-cw'));
     else if (e instanceof Closed) dead(t().closedTitle, t().closedText);
-    else if (e instanceof SignedOut) {
-      sessionStorage.removeItem('session');
-      dead(t().linkTitle, t().linkText);
-    } else if (data) toast('bad', t().failed + e.message);
+    else if (e instanceof SignedOut) signInAgain(e.message);
+    else if (data) toast('bad', t().failed + e.message);
     else app.replaceChildren(h('div', { cls: 'dead' }, logo(), h('p', { cls: 'wrap' }, t().failed + e.message), button(t().retry, { onclick: () => guard(start) }, 'refresh-cw')));
   }
 }
 
-function dead(title, text, noCommand = false) {
+/** Replaces the whole page. Nothing runs in the background afterwards. */
+function leave(...content) {
   clearInterval(poll);
   clearTimeout(followTimer);
   draft = undefined;
   shell = undefined;
+  document.title = 'hostdog';
+  document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
   for (const d of document.querySelectorAll('dialog')) d.close();
-  app.replaceChildren(h('div', { cls: 'dead' }, logo(), h('h1', {}, title), h('p', {}, text), !noCommand && command(proxied ? 'hostdog ui --code-server' : 'hostdog ui')));
+  app.replaceChildren(...content);
+}
+
+const dead = (title, text, action = command(proxied ? 'hostdog ui --code-server' : 'hostdog ui')) => leave(h('div', { cls: 'dead' }, logo(), h('h1', {}, title), h('p', {}, text), action));
+
+/** A page that stays open outlives a restart of the server or a lost connection: it keeps what it shows and tries again. */
+function lost() {
+  if (!offline) toast('bad', t().offline);
+  offline = true;
+  drawFrame();
+  drawBar();
+}
+
+/* ---- signing in ---- */
+
+function keepSession(s, lasting) {
+  session = s;
+  if (lasting) {
+    sessionStorage.removeItem('session');
+    storage.set(LASTING, s);
+  } else sessionStorage.setItem('session', s);
+}
+
+function signInAgain(how) {
+  const other = sessionStorage.getItem('session') === null ? null : storage.get(LASTING);
+  sessionStorage.removeItem('session');
+  if (other) {
+    session = other; // this tab was opened with a link earlier
+    return void guard(start);
+  }
+  session = null;
+  storage.remove(LASTING);
+  if (how === 'link') dead(t().linkTitle, t().linkText);
+  else if (how === 'setup') dead(t().gate.noneTitle, t().gate.noneText, command('hostdog ui password'));
+  else passwordPage();
+}
+
+/** What to tell someone whose password was not accepted. */
+function refusal(r) {
+  const x = t().gate;
+  const wait = r.wait ? x.wait(r.wait < 60 ? x.seconds(r.wait) : x.minutes(Math.ceil(r.wait / 60))) : '';
+  return r.code === 'wrong' ? x.wrong + wait : r.code === 'wait' ? wait : r.code === 'failed' ? t().failed + (r.error ?? '') : x[r.code];
+}
+
+const passwordInput = (id, label, autocomplete, help) => field(label, h('input', { type: 'password', name: id, autocomplete, required: true, maxlength: '200' }), { id, help });
+/** Password managers file the password under this name. */
+const accountName = () => h('input', { type: 'text', name: 'username', autocomplete: 'username', value: 'hostdog', readonly: true, tabindex: '-1', cls: 'sr', 'aria-hidden': 'true' });
+const newPasswords = () => [passwordInput('password-new', t().gate.fresh, 'new-password', t().gate.rule), passwordInput('password-again', t().gate.again, 'new-password')];
+
+/** A form for passwords. `send` gets the values by name and returns the server's answer. */
+function passwordForm(fields, label, send, done) {
+  const error = h('p', { cls: 'result bad', role: 'alert', hidden: true });
+  const submit = button(label, { cls: 'main', type: 'submit' });
+  const say = (text) => {
+    error.replaceChildren(icon('circle-alert'), h('span', { cls: 'wrap' }, text));
+    error.hidden = !text;
+  };
+  return h('form', {
+    onsubmit: async (e) => {
+      e.preventDefault();
+      const form = e.currentTarget;
+      const values = Object.fromEntries(new FormData(form));
+      if (values['password-again'] !== undefined && values['password-again'] !== values['password-new']) return say(t().gate.differ);
+      submit.disabled = true;
+      say('');
+      await guard(async () => {
+        try {
+          const r = await send(values);
+          if (r.ok) return await done(r, form);
+          say(refusal(r));
+          form.querySelector('input:not([readonly])').select();
+        } catch (x) {
+          if (!(x instanceof Closed) || x.message === 'login') throw x;
+          say(t().lostTitle);
+        }
+      });
+      submit.disabled = false;
+    },
+  }, accountName(), fields, error, submit);
+}
+
+function gate(title, text, form) {
+  leave(h('div', { cls: 'gate' }, h('span', { cls: 'mark' }, logo()), h('h1', {}, title), h('p', { cls: 'soft' }, text), form));
+  form.querySelector('input:not([readonly])').focus();
+}
+
+const passwordPage = () => gate(t().gate.title, t().gate.text,
+  passwordForm([passwordInput('password', t().gate.password, 'current-password')], t().gate.signIn, (v) => call('POST', 'api/login', { password: v.password }), entered));
+
+const setupPage = (setup) => gate(t().gate.setTitle, t().gate.setText,
+  passwordForm(newPasswords(), t().gate.set, (v) => call('POST', 'api/password', { setup, password: v['password-new'] }), entered));
+
+function entered(r) {
+  sessionStorage.removeItem('setup');
+  keepSession(r.session, true);
+  return start();
+}
+
+function openAccess() {
+  const x = t().gate;
+  const el = dialog('modal', x.menu);
+  const form = passwordForm([passwordInput('password', x.current, 'current-password'), newPasswords()], x.change,
+    (v) => call('POST', 'api/password', { current: v.password, password: v['password-new'] }),
+    (r) => {
+      keepSession(r.session, true);
+      el.close();
+      toast('ok', x.changed);
+    });
+  el.append(h('header', {}, h('h2', { cls: 'grow' }, x.menu), iconButton(t().close, 'x', () => el.close())),
+    h('div', { cls: 'scroll' }, h('p', { cls: 'soft' }, x.about), form),
+    h('footer', {}, button(x.signOut, { cls: 'ghost', id: 'leave', onclick: () => guard(async () => { await call('POST', 'api/logout', {}); throw new SignedOut('password'); }) }, 'log-out')));
+  form.querySelector('input:not([readonly])').focus();
 }
 
 function loadDraft() {
@@ -119,6 +237,7 @@ function loadDraft() {
 async function load(background = false) {
   const before = data?.alertsTag;
   data = await call('GET', 'api/state', undefined, background);
+  offline = false;
   if (data.alertsTag !== before) alerts = await call('GET', 'api/alerts', undefined, background);
 }
 
@@ -967,9 +1086,11 @@ function drawFrame() {
       h('div', { title: text }, h('i', { cls: `dot ${{ ok: 'ok', bad: 'bad', todo: '' }[state]}` }), h('span', { cls: 'grow' }, 'Agent'), h('span', { cls: 'clip' }, data.config.agent.backend === 'none' ? t().state.disabled : t()[data.config.agent.backend])),
       h('button', { type: 'button', cls: 'version', id: 'version', title: t().update.title, onclick: openUpdate }, h('span', { cls: 'grow' }, `v${data.version}`), data.update.available ? h('em', {}, t().update.can) : t().update.check)));
   shell.top.replaceChildren(h('span', { cls: 'mark phone' }, logo()), h('h1', { tabindex: '-1', 'aria-label': t().nav[current] }, h('span', { cls: 'long' }, t().nav[current]), h('span', { cls: 'short' }, t().navShort[current])), h('span', { cls: 'grow' }),
-    h('span', { cls: `live ${data.status.running ? 'ok' : 'bad'}` }, h('i', { cls: 'dot' }), h('span', {}, data.status.running ? t().on : t().off)),
+    offline ? h('span', { cls: 'live bad', id: 'offline' }, icon('loader-circle'), h('span', {}, t().reconnecting))
+      : h('span', { cls: `live ${data.status.running ? 'ok' : 'bad'}` }, h('i', { cls: 'dot' }), h('span', {}, data.status.running ? t().on : t().off)),
     iconButton(t().refresh, 'refresh-cw', () => guard(async () => { await load(); if (!isDirty()) loadDraft(); if (savedAccountPath()) needAccount(savedAccountPath(), true); render(); }), { id: 'refresh' }),
-    iconButton(t().language, 'languages', () => { lang = lang === 'zh' ? 'en' : 'zh'; sessionStorage.setItem('lang', lang); render(); }, { id: 'language' }), themeButton());
+    iconButton(t().language, 'languages', () => { lang = lang === 'zh' ? 'en' : 'zh'; sessionStorage.setItem('lang', lang); render(); }, { id: 'language' }), themeButton(),
+    data.access === 'password' && iconButton(t().gate.menu, 'key-round', openAccess, { id: 'access' }));
 }
 
 /** Redraws everything from the current state. Focus and the text cursor stay where they were. */
@@ -1006,7 +1127,14 @@ async function refresh() {
   if (document.hidden || busy || updating) return;
   const known = new Set(alerts.map((a) => a.id));
   const before = data;
+  const back = offline;
   await load(true);
+  // The program was updated from elsewhere: this page belongs to the old version.
+  if (data.version !== before.version && !isDirty()) {
+    sessionStorage.setItem('updated', data.version);
+    return location.reload();
+  }
+  if (back) drawFrame();
   follow();
   drawUpdate();
   const fresh = alerts.find((a) => !known.has(a.id) && ['critical', 'high'].includes(a.severity));
@@ -1027,22 +1155,24 @@ async function refresh() {
 }
 
 async function start() {
-  const token = /^#token=([\w-]+)$/.exec(location.hash)?.[1];
-  if (token) {
-    // Take the token out of the address bar and history before anything else.
-    history.replaceState(null, '', '#overview');
-    const { session: s } = await call('POST', 'api/login', { token });
-    session = s;
-    sessionStorage.setItem('session', s);
+  const [, kind, token] = /^#(token|setup)=([\w-]+)$/.exec(location.hash) ?? [];
+  // Take the token out of the address bar and history before anything else.
+  if (kind) history.replaceState(null, '', '#overview');
+  if (kind === 'token') keepSession((await call('POST', 'api/login', { token })).session, false);
+  // Kept until it is used, so that reloading the page does not lose it.
+  if (kind === 'setup') sessionStorage.setItem('setup', token);
+  const setup = sessionStorage.getItem('setup');
+  if (setup) {
+    if ((await call('POST', 'api/password', { setup })).ok) return setupPage(setup);
+    sessionStorage.removeItem('setup');
+    if (kind) return dead(t().gate.usedTitle, t().gate.usedText, [command('hostdog ui password'), button(t().gate.signIn, { onclick: () => location.reload() }, 'log-in')]);
   }
-  if (!session) throw new SignedOut();
-  await load();
+  await load(); // without a session, the answer says how to sign in
   // Until something is saved there is no chosen language, so stay with the browser's.
   if (!sessionStorage.getItem('lang') && data.revision !== 'none') lang = data.config.lang;
   loadDraft();
   render(true);
-  addEventListener('hashchange', () => { if (draft) render(true); });
-  addEventListener('beforeunload', (e) => { if (isDirty()) e.preventDefault(); });
+  clearInterval(poll);
   poll = setInterval(() => guard(refresh), 10_000);
   const updated = sessionStorage.getItem('updated');
   sessionStorage.removeItem('updated');
@@ -1050,4 +1180,9 @@ async function start() {
   follow();
 }
 
+addEventListener('hashchange', () => {
+  if (/^#(token|setup)=/.test(location.hash)) location.reload(); // a link opened in this tab
+  else if (draft) render(true);
+});
+addEventListener('beforeunload', (e) => { if (isDirty()) e.preventDefault(); });
 guard(start);

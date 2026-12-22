@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -14,9 +14,11 @@ import { loadRules } from '../rules.ts';
 import { Store, type StoredAlert } from '../store.ts';
 import { SEVERITIES } from '../types.ts';
 import { latestRelease, newer, placeOf, type Place } from '../update.ts';
-import { cleanText, errorText } from '../util.ts';
+import { cleanText, errorText, log } from '../util.ts';
+import { Access } from './access.ts';
 import { RESUME, type SaveResult, type UpdateResult } from './broker.ts';
 import { allowedProgram, configView, draftAgent, findAgents, mergeChannel, revisionOf } from './edit.ts';
+import { digest, same, type PasswordHash } from './page.ts';
 import { publicAddress, type PublicAddress } from './proxy.ts';
 
 const MAX_BODY = 256 * 1024;
@@ -54,14 +56,13 @@ const nextFirst = (hour: number | null): number | null => (hour === null ? null 
 
 class HttpError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  readonly details: object;
+  constructor(status: number, message: string, details: object = {}) {
     super(message);
     this.status = status;
+    this.details = details;
   }
 }
-
-const sha = (s: string): Buffer => createHash('sha256').update(s).digest();
-const same = (a: string, b: string): boolean => timingSafeEqual(sha(a), sha(b));
 
 /** The name part of a Host header. Any port is fine, because an SSH tunnel may use another one. */
 const isLocalHost = (host: string | undefined): boolean => /^(127\.0\.0\.1|localhost|\[::1\])(:\d{1,5})?$/i.test(host ?? '');
@@ -118,6 +119,8 @@ export interface UiOptions {
   update: (page: { session: string; port: number }) => Promise<UpdateResult>;
   /** Session of a page that is open already. No link is needed then. */
   resume?: string | undefined;
+  /** Makes the page stay open and ask for a password: its settings file, and what stores a new password in it. */
+  page?: { file: string; save: (password: PasswordHash) => Promise<{ ok: boolean; error?: string }> } | undefined;
   /** Replaced in tests. */
   send?: typeof sendNow;
   analyse?: typeof analyse;
@@ -161,6 +164,20 @@ export async function startUi(o: UiOptions): Promise<Ui> {
     }
   };
 
+  const access = o.page && new Access({
+    file: o.page.file,
+    write: o.page.save,
+    load: () => withStore((s) => s.getKv('ui.sessions'), undefined),
+    save: (sessions) => {
+      const store = new Store(statePath());
+      try {
+        store.setKv('ui.sessions', sessions);
+      } finally {
+        store.close();
+      }
+    },
+  });
+
   const findUpdate = async (): Promise<void> => {
     if (update.checking) return;
     Object.assign(update, { checking: true, checked: Date.now() });
@@ -201,6 +218,7 @@ export async function startUi(o: UiOptions): Promise<Ui> {
       version,
       host: cfg.host,
       service: o.service,
+      access: access ? 'password' : 'link',
       update: { latest: update.latest, available: update.latest !== null && newer(update.latest, version), checking: update.checking, checkError: update.checkError, running: update.running, error: update.error, ...place },
       revision,
       config: configView(cfg),
@@ -230,7 +248,7 @@ export async function startUi(o: UiOptions): Promise<Ui> {
       },
       analysed: today.filter((a) => a.analysis).length,
       // Changes whenever the list of alerts does, so the page only loads the list when it has to.
-      alertsTag: sha(JSON.stringify(recent.map((a) => [a.alert.id, a.status, Boolean(a.analysis)]))).toString('base64url').slice(0, 16),
+      alertsTag: digest(JSON.stringify(recent.map((a) => [a.alert.id, a.status, Boolean(a.analysis)]))).slice(0, 16),
     };
   };
 
@@ -298,6 +316,7 @@ export async function startUi(o: UiOptions): Promise<Ui> {
   };
 
   const touch = (): void => {
+    if (access) return;
     clearTimeout(timer);
     timer = setTimeout(() => stop('idle'), idleMs);
   };
@@ -318,8 +337,26 @@ export async function startUi(o: UiOptions): Promise<Ui> {
     }
   };
 
+  /** For the page that stays open. Returns undefined for a signed-in request that is not about access. */
+  const passwordApi = async (a: Access, req: IncomingMessage, route: string): Promise<object | undefined> => {
+    const auth = req.headers['x-hostdog-session'];
+    const signedIn = typeof auth === 'string' && a.valid(auth);
+    if (route === 'POST /api/login' || route === 'POST /api/password') {
+      const b = ((await readBody(req)) ?? {}) as { password?: unknown; setup?: unknown; current?: unknown };
+      if (route === 'POST /api/login' && b.password !== undefined) return a.signIn(b.password);
+      if (route === 'POST /api/password' && typeof b.setup === 'string') return a.setUp(b.setup, b.password);
+      if (route === 'POST /api/password' && signedIn) return a.change(b.current, b.password);
+    }
+    if (!signedIn) throw new HttpError(401, 'not signed in', { signIn: a.mode() });
+    if (route !== 'POST /api/logout') return undefined;
+    a.signOut(auth);
+    return { ok: true };
+  };
+
   const api = async (req: IncomingMessage, route: string): Promise<unknown> => {
-    if (route === 'POST /api/login') {
+    const done = access && (await passwordApi(access, req, route));
+    if (done) return done;
+    if (!access && route === 'POST /api/login') {
       const given = (await readBody(req)) as { token?: unknown } | null;
       if (typeof given?.token !== 'string' || !same(given.token, token)) throw new HttpError(401, 'wrong token');
       if (tokenUsed) throw new HttpError(410, 'token already used');
@@ -329,7 +366,7 @@ export async function startUi(o: UiOptions): Promise<Ui> {
     }
     // Not "Authorization", which a gateway in front may use for itself. Not a cookie either: other ports would get it.
     const auth = req.headers['x-hostdog-session'];
-    if (!tokenUsed || typeof auth !== 'string' || !same(auth, session)) throw new HttpError(401, 'not signed in');
+    if (!access && (!tokenUsed || typeof auth !== 'string' || !same(auth, session))) throw new HttpError(401, 'not signed in', { signIn: 'link' });
     // Automatic refreshes do not count as use; otherwise a forgotten tab would keep this open forever.
     if (req.headers['x-background'] !== '1') touch();
     switch (route) {
@@ -383,7 +420,7 @@ export async function startUi(o: UiOptions): Promise<Ui> {
       reply(200, 'application/json', JSON.stringify(await api(req, `${req.method} ${path}`)));
     } catch (e) {
       const status = e instanceof HttpError ? e.status : 500;
-      if (!res.headersSent) reply(status, 'application/json', JSON.stringify({ error: errorText(e) }));
+      if (!res.headersSent) reply(status, 'application/json', JSON.stringify({ error: errorText(e), ...(e instanceof HttpError ? e.details : {}) }));
       req.resume();
     }
   };
@@ -414,7 +451,7 @@ export async function startUi(o: UiOptions): Promise<Ui> {
 }
 
 /** Entry point of the unprivileged process started by runUi(). */
-export async function serveUi(o: { configPath: string; port: number; service: boolean; proxyUrl: string | undefined }): Promise<number> {
+export async function serveUi(o: { configPath: string; port: number; service: boolean; proxyUrl: string | undefined; page: string | undefined }): Promise<number> {
   if (!process.send) throw new Error('internal command: use "hostdog ui"');
   const resume = process.env[RESUME];
   delete process.env[RESUME];
@@ -432,7 +469,8 @@ export async function serveUi(o: { configPath: string; port: number; service: bo
       waiting.set(id, resolve);
       process.send!({ id, ...what });
     });
-  const started = startUi({ ...o, resume, save: (edit) => ask({ edit }), update: (page) => ask({ update: page }) });
+  const page = o.page === undefined ? undefined : { file: o.page, save: (password: PasswordHash) => ask({ password }) };
+  const started = startUi({ ...o, page, resume, save: (edit) => ask({ edit }), update: (open) => ask({ update: open }) });
   started.catch(() => process.disconnect?.());
   const ui = await started;
   for (const s of ['SIGINT', 'SIGTERM', 'disconnect'] as const) process.once(s, () => ui.close());
@@ -444,17 +482,18 @@ export async function serveUi(o: { configPath: string; port: number; service: bo
     ? [
         '在浏览器中打开（链接只能用一次，请勿分享）：', `  ${link}`,
         ...(o.proxyUrl ? ['请用已登录 code-server 的浏览器打开。'] : ['服务器在远程时，先在你自己的电脑上运行：', `  ${tunnel}服务器地址`, '在 code-server 的终端里，请改用：hostdog ui --code-server']),
-        '闲置 15 分钟后自动关闭，按 Ctrl+C 可立即关闭。',
+        '闲置 15 分钟后自动关闭，按 Ctrl+C 可立即关闭。', ...(o.service ? [`想一直开着、用密码登录：hostdog ui enable${o.proxyUrl ? ' --code-server' : ''}`] : []),
       ]
     : [
         'Open in your browser (the link works once; do not share it):', `  ${link}`,
         ...(o.proxyUrl ? ['Use the browser in which you are signed in to code-server.'] : ['If this server is remote, first run on your own computer:', `  ${tunnel}your-server`, 'In a code-server terminal, use this instead: hostdog ui --code-server']),
-        'Closes after 15 idle minutes, or press Ctrl+C.',
+        'Closes after 15 idle minutes, or press Ctrl+C.', ...(o.service ? [`To keep it open and use a password: hostdog ui enable${o.proxyUrl ? ' --code-server' : ''}`] : []),
       ];
-  if (resume) console.log(zh ? '更新完成，已打开的网页可以继续使用。按 Ctrl+C 关闭。' : 'Updated. The open page keeps working. Press Ctrl+C to close.');
+  if (page) log('info', `the page is open at ${ui.url}`);
+  else if (resume) console.log(zh ? '更新完成，已打开的网页可以继续使用。按 Ctrl+C 关闭。' : 'Updated. The open page keeps working. Press Ctrl+C to close.');
   else console.log(`\n${lines.join('\n\n')}`);
   const why = await ui.closed;
-  console.log(why === 'idle' ? (zh ? '\n闲置超时，已关闭。' : '\nClosed after being idle.') : '');
+  if (!page) console.log(why === 'idle' ? (zh ? '\n闲置超时，已关闭。' : '\nClosed after being idle.') : '');
   process.disconnect?.();
   return 0;
 }

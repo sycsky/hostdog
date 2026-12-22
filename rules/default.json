@@ -957,7 +957,7 @@
           "not": {
             "field": "path",
             "op": "regex",
-            "value": "^/etc/systemd/system/(snap[.-]|hostdog\\.service)"
+            "value": "^/etc/systemd/system/(snap[.-]|hostdog(-ui)?\\.service)"
           }
         }
       ]
@@ -1044,7 +1044,7 @@
     "when": {
       "field": "path",
       "op": "regex",
-      "value": "^/etc/hostdog/|^/etc/systemd/system/hostdog\\.service"
+      "value": "^/etc/hostdog/|^/etc/systemd/system/hostdog(-ui)?\\.service"
     },
     "dedupeBy": [
       "path"
@@ -1052,8 +1052,28 @@
     "dedupeSec": 60,
     "mitre": "T1562.001",
     "advice": {
-      "en": "Expected right after \"hostdog setup\", \"hostdog upgrade\" or saving or updating in \"hostdog ui\"; otherwise treat it as an attack.",
-      "zh": "刚运行过 hostdog setup、upgrade，或在 hostdog ui 中保存过设置、更新过版本时属正常；否则请按攻击处理。"
+      "en": "Expected right after \"hostdog setup\", \"hostdog upgrade\" or \"hostdog ui enable\", or after saving, updating or changing the password in the page; otherwise treat it as an attack.",
+      "zh": "刚运行过 hostdog setup、upgrade、ui enable，或在网页中保存过设置、更新过版本、改过密码时属正常；否则请按攻击处理。"
+    }
+  },
+  {
+    "id": "page-password-guessing",
+    "title": {
+      "en": "Someone is guessing the password of the hostdog page",
+      "zh": "有人在猜 hostdog 网页的密码"
+    },
+    "severity": "high",
+    "event": "page.login_failed",
+    "threshold": {
+      "count": 5,
+      "windowSec": 3600,
+      "groupBy": []
+    },
+    "dedupeSec": 21600,
+    "mitre": "T1110",
+    "advice": {
+      "en": "If it was not you, someone already has access to this server or to the gateway in front of the page. Check who is signed in. \"hostdog ui disable\" closes the page.",
+      "zh": "如果不是你自己输错，说明有人已经能进入这台服务器，或通过了网页前面的登录网关。请检查谁在登录；运行 hostdog ui disable 可以关闭网页。"
     }
   },
   {

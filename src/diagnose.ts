@@ -7,11 +7,12 @@ import { untrustedReason } from './agents/trust.ts';
 import { BUILTIN_RULES, readConfig, statePath, type Config } from './config.ts';
 import { alertMessage, formatTime, safeLine } from './format.ts';
 import { records, type InspectionRecord } from './inspect/inspector.ts';
-import { UNIT_PATH } from './install.ts';
+import { PAGE_UNIT, PAGE_UNIT_PATH, UNIT_PATH } from './install.ts';
 import { send } from './notify/channels.ts';
 import { loadRules } from './rules.ts';
 import { Store } from './store.ts';
 import type { Alert, CollectorStatus } from './types.ts';
+import { pageAddress, readPage } from './ui/page.ts';
 import { errorText } from './util.ts';
 
 interface Status {
@@ -116,6 +117,16 @@ export async function doctor(configFile: string): Promise<number> {
     const active = spawnSync('systemctl', ['is-active', 'hostdog.service'], { encoding: 'utf8' }).stdout.trim();
     report(active === 'active', `hostdog.service is ${active}`);
   } else console.log('- hostdog.service is not installed');
+  if (existsSync(PAGE_UNIT_PATH)) {
+    const active = spawnSync('systemctl', ['is-active', PAGE_UNIT], { encoding: 'utf8' }).stdout.trim();
+    try {
+      const page = readPage();
+      report(active === 'active' && page !== undefined, `web page: ${active}${page ? `, ${pageAddress(page)}` : ''}`);
+      if (page) report(page.password !== null, page.password ? 'web page: password is set' : 'web page: no password chosen yet, open the link from "hostdog ui enable" or run "hostdog ui password"');
+    } catch (e) {
+      report(false, `web page: ${errorText(e)}`);
+    }
+  }
 
   const s = readStatus();
   if (running(s)) for (const c of s!.collectors ?? []) report(c.state === 'ok', `${c.name}: ${c.detail}`);
