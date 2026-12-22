@@ -103,6 +103,10 @@ test('the configuration file is not readable by others', () => {
     const f = join(dir, 'etc', 'config.json');
     writeConfigFile(defaultConfig(), f);
     assert.equal(statSync(f).mode & 0o777, 0o640);
+    const umask = process.umask(0o077);
+    writeConfigFile(defaultConfig(), f);
+    process.umask(umask);
+    assert.equal(statSync(f).mode & 0o777, 0o640, 'the service has to read it, whatever the umask');
     assert.equal(statSync(join(dir, 'etc')).mode & 0o007, 0);
   });
 });

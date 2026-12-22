@@ -214,6 +214,7 @@ export function writePrivateFile(path: string, text: string, gid?: number): void
   rmSync(tmp, { force: true });
   // It holds webhook addresses and API keys, so it is never readable by everyone, not even briefly.
   writeFileSync(tmp, text, { mode: 0o640, flag: 'wx' });
+  chmodSync(tmp, 0o640); // a strict umask would lock out the group
   if (gid !== undefined) {
     chownSync(dir, 0, gid);
     chmodSync(dir, 0o750);

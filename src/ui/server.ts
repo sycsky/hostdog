@@ -420,6 +420,7 @@ export async function startUi(o: UiOptions): Promise<Ui> {
       reply(200, 'application/json', JSON.stringify(await api(req, `${req.method} ${path}`)));
     } catch (e) {
       const status = e instanceof HttpError ? e.status : 500;
+      if (status === 500) log('error', `${req.method} ${(req.url ?? '').split('?')[0]}: ${errorText(e)}`);
       if (!res.headersSent) reply(status, 'application/json', JSON.stringify({ error: errorText(e), ...(e instanceof HttpError ? e.details : {}) }));
       req.resume();
     }

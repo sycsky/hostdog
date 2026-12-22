@@ -169,6 +169,7 @@ await step('ui enable keeps the page open: a link sets the password, then the pa
   assert.equal((await call('GET', '/api/state')).signIn, 'setup');
   assert.equal((await call('POST', '/api/password', { setup, password: PASSWORD })).ok, true);
   assert.equal((await call('POST', '/api/password', { setup, password: PASSWORD })).code, 'link');
+  assert.equal(sh("sudo stat -c '%a %U:%G' /etc/hostdog/ui.json"), '640 root:hostdog');
   session = (await call('POST', '/api/login', { password: PASSWORD })).session;
   assert.equal((await call('GET', '/api/state')).access, 'password');
   assert.equal(sh(`sudo cat /etc/hostdog/ui.json | grep -c '${PASSWORD}' || true`), '0');
@@ -180,6 +181,7 @@ await step('that page saves settings, and wrong passwords raise an alert', async
   const { config: c, revision } = await call('GET', '/api/state');
   const edit = { revision, lang: c.lang, minNotify: 'medium', digestHour: c.digestHour, disabledRules: c.disabledRules, channels: c.channels.map((x) => ({ keep: x.keep, type: x.type })), agent: { backend: 'none', maxPerHour: c.agent.maxPerHour, maxBudgetUsd: c.agent.maxBudgetUsd }, inspection: c.inspection };
   assert.deepEqual(await call('POST', '/api/config', edit), { ok: true, restarted: true });
+  assert.equal(sh("sudo stat -c '%a %U:%G' /etc/hostdog/config.json"), '640 root:hostdog');
   for (let i = 0; i < 5; i++) assert.equal((await call('POST', '/api/login', { password: 'guess' })).code, 'wrong');
   assert.equal((await call('POST', '/api/login', { password: PASSWORD })).code, 'wait');
   await wait('the alert about guessing', () => got('guessing the password'));

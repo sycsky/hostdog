@@ -133,7 +133,9 @@ export async function runUi(o: RunUiOptions): Promise<number> {
     );
   });
   let current = child;
+  let stopped = false;
   const stop = (): void => {
+    stopped = true;
     relaunch = undefined;
     current.kill('SIGTERM');
   };
@@ -142,7 +144,7 @@ export async function runUi(o: RunUiOptions): Promise<number> {
   return new Promise((resolve, reject) => {
     child.on('error', reject);
     child.on('exit', (code) => {
-      if (!relaunch) return resolve(code ?? 1);
+      if (!relaunch) return resolve(code ?? (stopped ? 0 : 1));
       // Everything from here on is the new version, this process included.
       const cli = o.service ? `${INSTALL_DIR}/dist/cli.js` : realpathSync(o.cli);
       const args = [cli, 'ui', '--port', String(relaunch.port), ...(o.service ? [] : ['--config', o.configPath]), ...(o.proxyUrl ? ['--proxy-url', o.proxyUrl] : [])];
