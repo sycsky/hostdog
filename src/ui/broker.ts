@@ -1,7 +1,8 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync, realpathSync } from 'node:fs';
-import { defaultConfig, readConfig, SYSTEM_CONFIG } from '../config.ts';
+import { defaultConfig, INSTALL_DIR, readConfig, SYSTEM_CONFIG } from '../config.ts';
 import { restartService, USER, writePrivateFile } from '../install.ts';
+import { updateGlobal, updateService } from '../update.ts';
 import { errorText } from '../util.ts';
 import { applyEdit, findAgents, revisionOf } from './edit.ts';
 
@@ -48,11 +49,31 @@ export function save(raw: unknown, o: SaveOptions): SaveResult {
   }
 }
 
+export interface UpdateResult {
+  ok: boolean;
+  error?: string;
+}
+
+/** Lets a page that is open stay signed in when the program behind it is replaced. */
+export const RESUME = 'HOSTDOG_UI_SESSION';
+const SESSION = /^[\w-]{43}$/;
+
+export interface RunUiOptions {
+  cli: string;
+  configPath: string;
+  port: number;
+  service: boolean;
+  proxyUrl: string | undefined;
+  /** Session of the page that asked for the update which started this program. */
+  resume?: string | undefined;
+}
+
 /**
  * Runs the web server in a separate process. For the installed service that process has the rights of
- * the "hostdog" user only; this one keeps root and does nothing but save().
+ * the "hostdog" user only; this one keeps root and does nothing but save settings and install updates.
+ * It finds and checks an update by itself: the web server can only ask for one.
  */
-export async function runUi(o: { cli: string; configPath: string; port: number; service: boolean; proxyUrl: string | undefined }): Promise<number> {
+export async function runUi(o: RunUiOptions): Promise<number> {
   const options: SaveOptions = { path: o.configPath };
   let account: { uid: number; gid: number } | undefined;
   if (o.service) {
@@ -64,6 +85,7 @@ export async function runUi(o: { cli: string; configPath: string; port: number; 
     options.restart = restartService;
   }
   const env: NodeJS.ProcessEnv = { PATH: process.env['PATH'], LANG: process.env['LANG'], SUDO_USER: process.env['SUDO_USER'], USER: process.env['USER'] };
+  if (o.resume && SESSION.test(o.resume)) env[RESUME] = o.resume;
   if (!o.service) Object.assign(env, { HOME: process.env['HOME'], HOSTDOG_STATE: process.env['HOSTDOG_STATE'], XDG_STATE_HOME: process.env['XDG_STATE_HOME'] });
   const child = spawn(process.execPath, [realpathSync(o.cli), '__ui-server', '--config', options.path, '--port', String(o.port), ...(o.service ? ['--service'] : []), ...(o.proxyUrl ? ['--proxy-url', o.proxyUrl] : [])], {
     stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
@@ -71,15 +93,45 @@ export async function runUi(o: { cli: string; configPath: string; port: number; 
     env,
     ...account, // Node also clears supplementary groups when it changes the user
   });
+  let updating = false;
+  let relaunch: { session: string; port: number } | undefined;
   child.on('message', (m) => {
-    const { id, edit } = (m ?? {}) as { id?: unknown; edit?: unknown };
-    if (typeof id === 'number') child.send({ id, result: save(edit, options) });
+    const { id, edit, update } = (m ?? {}) as { id?: unknown; edit?: unknown; update?: { session?: unknown; port?: unknown } };
+    if (typeof id !== 'number') return;
+    if (!update) return void child.send({ id, result: save(edit, options) });
+    if (updating) return void child.send({ id, result: { ok: false, error: 'an update is already running' } });
+    updating = true;
+    (o.service ? updateService() : updateGlobal()).then(
+      (version) => {
+        console.log(`\nhostdog ${version}`);
+        relaunch = { session: String(update.session), port: Number(update.port) };
+        if (child.connected) child.send({ id, result: { ok: true } });
+        setTimeout(() => child.kill('SIGTERM'), 500); // after the page has its answer
+      },
+      (e: unknown) => {
+        updating = false;
+        if (child.connected) child.send({ id, result: { ok: false, error: errorText(e) } });
+        else console.error(`hostdog: ${errorText(e)}`);
+      },
+    );
   });
-  const stop = (): void => void child.kill('SIGTERM');
+  let current = child;
+  const stop = (): void => {
+    relaunch = undefined;
+    current.kill('SIGTERM');
+  };
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
   return new Promise((resolve, reject) => {
     child.on('error', reject);
-    child.on('exit', (code) => resolve(code ?? 1));
+    child.on('exit', (code) => {
+      if (!relaunch) return resolve(code ?? 1);
+      // Everything from here on is the new version, this process included.
+      const cli = o.service ? `${INSTALL_DIR}/dist/cli.js` : realpathSync(o.cli);
+      const args = [cli, 'ui', '--port', String(relaunch.port), ...(o.service ? [] : ['--config', o.configPath]), ...(o.proxyUrl ? ['--proxy-url', o.proxyUrl] : [])];
+      current = spawn(process.execPath, args, { stdio: 'inherit', cwd: '/', env: { ...process.env, [RESUME]: relaunch.session } });
+      current.on('error', reject);
+      current.on('exit', (c) => resolve(c ?? 1));
+    });
   });
 }

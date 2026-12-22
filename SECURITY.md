@@ -21,13 +21,16 @@ hostdog assumes that attackers control remote input (usernames, URLs, HTTP heade
 | Reaching the settings page (`hostdog ui`) from a web site or another local user | It listens on 127.0.0.1 while the command runs, needs a one-time token, and rejects foreign Host and Origin headers. It uses no cookies, which other local ports could read. With `--code-server`, exactly one https address is accepted in addition. |
 | Stealing the Claude sign-in | Claude Code signs in by itself and keeps the credentials in a directory only the `hostdog` user can read. The page passes on the sign-in link, after checking that it leads to Anthropic, and the one-time code. Neither is stored or logged. |
 | Taking over the settings page | It cannot show stored secrets, choose an arbitrary program for the Agent, or set environment variables other than API keys. |
+| A malicious version on npm, for example after an npm login was stolen | Nothing is installed without a click or a command. hostdog only accepts a version whose npm provenance names this repository, its release workflow and the matching tag, and whose checksum is the one in that statement. It relies on npm having verified the statement's signature. The page can only ask for an update: the version is chosen and checked by the small root process. |
+| A package that writes outside its directory | hostdog unpacks it itself and accepts plain files with ordinary names only. npm and install scripts are never run as root. |
 | Script injection through alert content | The page inserts text only, and its content security policy blocks inline code. |
 | Links, mentions or fake lines in chat messages | Messages are plain text with links defanged and control characters removed. |
 
-## Not covered in 0.1
+## Not covered yet
 
 - An attacker with root can stop hostdog, change its records or hide from it with a kernel rootkit. Sending records to another host and alerting on silence are planned.
 - An attacker who gains the `hostdog` user can read the webhook addresses and API key in its configuration, and the credentials of a signed-in Claude account.
+- An attacker who controls the GitHub repository, or npm itself, can publish a version that passes the update checks.
 - Processes that start and end between two polls, and detailed network activity inside containers.
 - A prompt injection or a wrong judgement may make a daily inspection miss something. A clean result is not proof that the machine is clean, and does not change what the rules detect.
 - A prompt injection may still get a **medium** alert archived. Turn the Agent off if you cannot accept that.

@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-import { spawnSync } from 'node:child_process';
-import { accessSync, constants, existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { accessSync, constants, existsSync, realpathSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { configPath, defaultConfig, INSTALL_DIR, PACKAGE_ROOT, parseConfig, readConfig, statePath, SYSTEM_CONFIG, SYSTEM_STATE, type Config } from './config.ts';
+import { latestRelease, newer, placeOf, updateGlobal, versionAt } from './update.ts';
 import { cleanText, errorText, log } from './util.ts';
 
 const HELP = `hostdog - host intrusion watchdog for Linux servers
@@ -18,7 +19,7 @@ Try it (no root, changes nothing):
 
 Install as a service:
   setup             Choose an Agent and alert channels, then install (asks for sudo)
-  upgrade           Install this version over the running one
+  upgrade           Update to the newest version, including the installed service
   uninstall         Remove the service (--purge also removes settings and history)
 
 Operate:
@@ -38,7 +39,7 @@ Options:
   -h, --help        Show this help
 `;
 
-const version = (): string => (JSON.parse(readFileSync(join(PACKAGE_ROOT, 'package.json'), 'utf8')) as { version: string }).version;
+const version = (): string => versionAt(PACKAGE_ROOT) ?? 'unknown';
 const say = (s: string): void => console.log(s);
 const isRoot = (): boolean => process.getuid?.() === 0;
 
@@ -110,6 +111,20 @@ function settingsChanged(path: string, signal: AbortSignal): Promise<Config> {
   });
 }
 
+/** Resolves once a click on "update" in the page has replaced this program. */
+function programReplaced(signal: AbortSignal): Promise<'updated'> {
+  const before = version();
+  return new Promise((resolve) => {
+    const timer = setInterval(() => {
+      const now = versionAt(PACKAGE_ROOT); // missing for a moment while it is replaced
+      if (now === undefined || now === before) return;
+      clearInterval(timer);
+      resolve('updated');
+    }, 2000);
+    signal.addEventListener('abort', () => clearInterval(timer));
+  });
+}
+
 async function cmdRun(explicit: string | undefined): Promise<number> {
   const { Store } = await import('./store.ts');
   const { Daemon } = await import('./daemon.ts');
@@ -122,19 +137,30 @@ async function cmdRun(explicit: string | undefined): Promise<number> {
   }
   const dir = statePath();
   const store = new Store(dir);
+  let successor: ChildProcess | undefined;
   const signal = new Promise<string>((resolve) => {
-    for (const s of ['SIGINT', 'SIGTERM'] as const) process.once(s, () => resolve(s));
+    for (const s of ['SIGINT', 'SIGTERM'] as const) process.on(s, () => (successor ? successor.kill(s) : resolve(s)));
   });
+  const restartable = path !== SYSTEM_CONFIG && placeOf().mode === 'global';
+  const newest = async (): Promise<string> => (await latestRelease()).version;
   for (;;) {
-    const daemon = new Daemon(cfg, dir, store);
+    const daemon = new Daemon(cfg, dir, store, { newest });
     daemon.start();
     log('info', `hostdog ${version()} is watching ${cfg.host}`);
     // The installed service is restarted when its settings are saved. In the foreground nobody does that.
     const watch = new AbortController();
-    const why = await Promise.race([signal, ...(path === SYSTEM_CONFIG ? [] : [settingsChanged(path, watch.signal)])]);
+    const why = await Promise.race([signal, ...(path === SYSTEM_CONFIG ? [] : [settingsChanged(path, watch.signal)]), ...(restartable ? [programReplaced(watch.signal)] : [])]);
     watch.abort();
-    log('info', typeof why === 'string' ? `${why}: stopping` : 'settings changed: applying them');
+    log('info', typeof why !== 'string' ? 'settings changed: applying them' : why === 'updated' ? `updated to ${version()}: restarting` : `${why}: stopping`);
     await daemon.stop();
+    if (why === 'updated') {
+      store.close();
+      return new Promise((resolve, reject) => {
+        successor = spawn(process.execPath, [...process.execArgv, ...process.argv.slice(1)], { stdio: 'inherit' });
+        successor.on('error', reject);
+        successor.on('exit', (code) => resolve(code ?? 1));
+      });
+    }
     if (typeof why === 'string') break;
     cfg = why;
   }
@@ -191,12 +217,46 @@ async function cmdSetup(explicit: string | undefined, dryRun: boolean, yes: bool
   }
 }
 
+async function cmdUpgrade(): Promise<number> {
+  const here = version();
+  const place = placeOf();
+  const installed = versionAt(INSTALL_DIR);
+  let latest: string | undefined;
+  try {
+    latest = (await latestRelease()).version;
+  } catch (e) {
+    // Without a connection, this copy can still be installed.
+    if (!installed || !newer(here, installed)) throw e;
+  }
+  if (installed) {
+    // Built from source, or just installed with npm: use this copy.
+    if (place.mode === 'source' || (newer(here, installed) && !(latest && newer(latest, here)))) return isRoot() ? apply('upgrade') : sudo(['__apply', 'upgrade']);
+    if (!latest || !newer(latest, installed)) {
+      say(`hostdog ${installed} is the newest version`);
+      return 0;
+    }
+    const code = isRoot() ? await apply('update') : sudo(['__apply', 'update']);
+    if (code === 0) say(`✓ hostdog ${latest}`);
+    return code;
+  }
+  if (!latest || !newer(latest, here)) {
+    say(`hostdog ${here} is the newest version`);
+    return 0;
+  }
+  if (!place.can) throw new Error(`hostdog ${latest} is available; to install it, run: ${place.command}`);
+  say(`✓ hostdog ${await updateGlobal()}`);
+  return 0;
+}
+
 /** The part of setup, upgrade and uninstall that runs as root. */
 async function apply(what: string | undefined, input?: string): Promise<number> {
   const { applySetup, applyUpgrade, applyUninstall } = await import('./install.ts');
   const step = (s: string): void => say(`  ${s}`);
+  // Ctrl+C or a closed terminal must not leave a program that is only half replaced.
+  if (what === 'upgrade' || what === 'update') for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(s, () => {});
   if (what === 'setup') applySetup(parseConfig(JSON.parse(input ?? (await readStdin()))), step);
   else if (what === 'upgrade') applyUpgrade(step);
+  else if (what === 'update') await (await import('./update.ts')).updateService();
   else if (what === 'uninstall' || what === 'purge') applyUninstall(what === 'purge', step);
   else throw new Error(`unknown step ${what}`);
   return 0;
@@ -249,17 +309,19 @@ function codeServerAddress(): string {
 
 async function cmdUi(explicit: string | undefined, port: number, proxyUrl: string | undefined): Promise<number> {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('--port needs a number from 0 to 65535');
-  const { runUi } = await import('./ui/broker.ts');
+  const { runUi, RESUME } = await import('./ui/broker.ts');
+  const resume = process.env[RESUME];
+  delete process.env[RESUME];
   // Checked here too, before anyone types a sudo password.
   if (proxyUrl) (await import('./ui/proxy.ts')).publicAddress(proxyUrl, port);
   const custom = explicit ?? process.env['HOSTDOG_CONFIG'];
   const cli = fileURLToPath(import.meta.url);
-  if (custom) return runUi({ cli, configPath: resolve(custom), port, service: false, proxyUrl });
+  if (custom) return runUi({ cli, configPath: resolve(custom), port, service: false, proxyUrl, resume });
   if (!existsSync(join(INSTALL_DIR, 'dist', 'cli.js'))) throw new Error('hostdog is not installed as a service yet: run "hostdog setup", or edit a file with --config <file>');
   if (!existsSync(join(INSTALL_DIR, 'web', 'index.html'))) throw new Error('the installed service is older than this version: run "hostdog upgrade" first');
   // Saving needs root, so continue in the root-owned copy.
   if (!isRoot()) return sudo(['ui', '--port', String(port), ...(proxyUrl ? ['--proxy-url', proxyUrl] : [])], { installed: true });
-  return runUi({ cli, configPath: SYSTEM_CONFIG, port, service: true, proxyUrl });
+  return runUi({ cli, configPath: SYSTEM_CONFIG, port, service: true, proxyUrl, resume });
 }
 
 async function main(): Promise<number> {
@@ -298,7 +360,7 @@ async function main(): Promise<number> {
     case 'setup':
       return cmdSetup(o.config, o['dry-run'], o.yes);
     case 'upgrade':
-      return isRoot() ? apply('upgrade') : sudo(['__apply', 'upgrade']);
+      return cmdUpgrade();
     case 'uninstall': {
       const step = o.purge ? 'purge' : 'uninstall';
       if (!o.yes) {

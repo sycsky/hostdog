@@ -39,17 +39,33 @@ hostdog doctor        # 检查配置和权限
 | `hostdog ui` | 在浏览器中查看告警、修改设置 |
 | `hostdog inspect` | 让 Agent 立即巡检整台机器 |
 | `hostdog login` | 用自己的 Claude 订阅账号登录 Claude Code（`--console`：按 API 用量计费） |
-| `npm install -g hostdog@latest && hostdog upgrade` | 升级 |
+| `hostdog upgrade` | 更新到最新版本，包括已安装的服务 |
 | `hostdog uninstall [--purge]` | 卸载 |
 
 ## 使用前须知
 
-- **拿到 root 的攻击者可以关掉它。** 对方能停止 hostdog 或删除记录。0.1 版还不会把日志同步到其他机器，失联时也不会报警。如果某天没收到每日摘要，请查明原因。
+- **拿到 root 的攻击者可以关掉它。** 对方能停止 hostdog 或删除记录。目前还不会把日志同步到其他机器，失联时也不会报警。如果某天没收到每日摘要，请查明原因。
 - **可能漏掉一闪而过的进程。** 进程每 2 秒轮询一次。
 - **以安装时的状态为基准。** 首次运行会把现有文件和端口当作正常状态。已存在的明显恶意内容会告警，但它无法判断某个已有的 SSH 密钥是不是你的。
 - **只告警，不处置。** 不会封禁地址，也不会结束进程。
 
 它是防火墙、系统更新和备份的补充，不能代替它们。
+
+## 更新
+
+hostdog 每天向 npm 查询一次有没有新版本，有的话会在每日摘要和 `hostdog ui` 里提示。它不会自己更新：需要你在网页上点“更新”，或运行 `hostdog upgrade`。
+
+替换之前，它会先确认 npm 记录的来源是本公开仓库的发布流程，再核对校验值，并试运行新版本。用被盗的 npm 账号上传的版本会被拒绝。如果服务用新版本启动不了，会自动换回原来的版本。更新期间网页不用重新登录，检测会中断几秒。
+
+| 安装方式 | 能否在网页上更新 |
+|---|---|
+| 系统服务（`hostdog setup`） | 能 |
+| `npm install -g`，且你对安装目录有写权限 | 能，正在运行的 `hostdog run` 会自动重启 |
+| 用 sudo 执行的 `npm install -g`、npx、pnpm、源码 | 不能，页面会给出要运行的命令 |
+
+网页更新的是 `/opt/hostdog` 里的服务，不包括 npm 安装的 `hostdog` 命令。旧命令仍然能用，但不能把服务换回旧版本。更新需要能访问 `registry.npmjs.org`。设置 `"updateCheck": false` 可关闭每天的查询。
+
+0.1 版还没有这个功能，需要先手动运行一次：`npm install -g hostdog@latest && hostdog upgrade`。
 
 ## AI 研判（可选，默认关闭）
 
@@ -134,7 +150,8 @@ hostdog ui --code-server
   "collectors": { "files": { "paths": ["/var/www/html/*.php"] } },
   "rules": { "disable": ["ssh-new-source"] },
   "digestHour": 9,
-  "retentionDays": 30
+  "retentionDays": 30,
+  "updateCheck": true
 }
 ```
 
@@ -177,6 +194,7 @@ npm ci
 npm test              # 需要 Node.js 22.18 以上
 npm run typecheck
 npm run build && node dist/cli.js run     # 前台运行，直接打印告警
+CI=true node test/service/check.mjs       # 会真的安装系统服务，只能在用完即弃的机器上运行
 ```
 
 新增告警渠道改 `src/notify/channels.ts`，新增 Agent 改 `src/agents/backends.ts`，采集器实现 `src/types.ts` 中的 `Collector` 接口。设置页面是 `web/` 中的原生 JavaScript，服务端在 `src/ui/`。

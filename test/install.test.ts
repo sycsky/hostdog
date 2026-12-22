@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { defaultConfig } from '../src/config.ts';
-import { installFiles, unitFile, writeConfigFile } from '../src/install.ts';
+import { installFiles, refuseOlder, replaceFiles, unitFile, UNIT_PATH, writeConfigFile } from '../src/install.ts';
 
 const temp = (fn: (dir: string) => void) => {
   const dir = mkdtempSync(join(tmpdir(), 'hostdog-'));
@@ -52,6 +52,45 @@ test('a broken or odd package never replaces a working one', () => {
     symlinkSync('/etc/passwd', join(src, 'dist', 'x.js'));
     assert.throws(() => installFiles(join(dir, 'root'), src, node), /symbolic link/);
     assert.equal(execFileSync(process.execPath, [join(dir, 'root/opt/hostdog/dist/cli.js')], { encoding: 'utf8' }).trim(), 'ok');
+  });
+});
+
+test('an upgrade that does not start is undone', () => {
+  temp((dir) => {
+    const src = fakePackage(dir);
+    const root = join(dir, 'root');
+    const node = { path: process.execPath, copy: false };
+    const program = join(root, 'opt/hostdog/dist/cli.js');
+    mkdirSync(join(root, 'etc/systemd/system'), { recursive: true });
+    replaceFiles(() => {}, root, src, node);
+    writeFileSync(join(root, UNIT_PATH), 'old unit');
+    writeFileSync(join(src, 'dist', 'cli.js'), 'console.log("v2")');
+    const seen: string[] = [];
+    const restart = () => {
+      seen.push(readFileSync(program, 'utf8'));
+      if (seen.at(-1)!.includes('v2')) throw new Error('did not stay up');
+    };
+    assert.throws(() => replaceFiles(restart, root, src, node), /did not stay up; the previous version is running again/);
+    assert.deepEqual(seen, ['console.log("v2")', 'console.log("ok")']);
+    assert.equal(readFileSync(join(root, UNIT_PATH), 'utf8'), 'old unit');
+    replaceFiles(() => {}, root, src, node);
+    assert.match(readFileSync(program, 'utf8'), /v2/);
+    assert.ok(!existsSync(join(root, 'opt/hostdog.old')) && !existsSync(join(root, 'opt/hostdog.new')));
+  });
+});
+
+test('an old copy of the command does not replace a newer service', () => {
+  temp((dir) => {
+    const at = (path: string, version: string) => {
+      mkdirSync(join(dir, path), { recursive: true });
+      writeFileSync(join(dir, path, 'package.json'), JSON.stringify({ version }));
+    };
+    at('pkg', '0.9.0');
+    refuseOlder(dir, join(dir, 'pkg'));
+    at('opt/hostdog', '0.10.0');
+    assert.throws(() => refuseOlder(dir, join(dir, 'pkg')), /newer \(0\.10\.0\)/);
+    at('pkg', '0.10.0');
+    refuseOlder(dir, join(dir, 'pkg'));
   });
 });
 

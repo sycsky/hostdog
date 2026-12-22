@@ -182,6 +182,7 @@ input[type="checkbox"]:not(.switch):checked { border-color: var(--accent); backg
 .flush > header { padding: 14px 20px; border-bottom: 1px solid var(--line); }
 .flush > * + * { margin-top: 0; }
 .chip { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; flex: none; border-radius: 6px; font-size: 12px; font-weight: 500; white-space: nowrap; --tone: var(--fg-2); color: var(--tone); background: color-mix(in srgb, var(--tone) 12%, transparent); }
+.chip.accent { --tone: var(--accent-fg); }
 .chip .i { width: 13px; height: 13px; stroke-width: 2.1; }
 .chip .dot { width: 6px; height: 6px; }
 .chip.ok { --tone: var(--ok); } .chip.warn { --tone: var(--warn); } .chip.bad { --tone: var(--bad); } .chip.accent { --tone: var(--accent-fg); text-transform: capitalize; }
@@ -279,6 +280,17 @@ a.item:hover { background: var(--surface-2); }
 .rule { display: flex; align-items: center; gap: 14px; padding: 11px 20px; cursor: pointer; }
 .rule:has(input:not(:checked)) b { color: var(--fg-3); }
 .groups { display: grid; gap: 16px; }
+
+/* updates */
+.banner { display: flex; align-items: center; gap: 14px; padding: 14px 20px; border-color: color-mix(in oklab, var(--accent) 45%, var(--line)); background: color-mix(in oklab, var(--accent) 7%, var(--surface)); }
+.card.banner > * { margin-top: 0; }
+.banner > .i { width: 20px; height: 20px; color: var(--accent-fg); }
+.banner small { display: block; color: var(--fg-3); }
+.version { display: flex; align-items: center; gap: 8px; width: 100%; padding: 0; border: 0; background: none; color: var(--fg-3); font: inherit; text-align: left; cursor: pointer; }
+.version:hover { color: var(--fg); }
+.version em { padding: 0 7px; border-radius: 99px; font-style: normal; font-weight: 500; line-height: 19px; background: color-mix(in oklab, var(--accent) 16%, transparent); color: var(--accent-fg); }
+.modal .versions { margin: 0; padding: 0; border: 0; }
+.versions dd { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 
 /* dialogs */
 dialog { color: var(--fg); border: 0; padding: 0; background: var(--surface); box-shadow: var(--lift); }

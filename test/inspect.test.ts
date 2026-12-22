@@ -281,7 +281,7 @@ test('in the foreground, saved settings are applied without a restart, and mista
   const collectors = { journal: off, process: off, network: off, files: off };
   // The same way as the settings page saves: a new file takes the old one's place.
   const write = (x: object): void => {
-    writeFileSync(`${file}.new`, JSON.stringify({ collectors, ...x }));
+    writeFileSync(`${file}.new`, JSON.stringify({ collectors, updateCheck: false, ...x }));
     renameSync(`${file}.new`, file);
   };
   write({ host: 'one' });

@@ -1052,8 +1052,8 @@
     "dedupeSec": 60,
     "mitre": "T1562.001",
     "advice": {
-      "en": "Expected right after \"hostdog setup\", \"hostdog upgrade\" or saving in \"hostdog ui\"; otherwise treat it as an attack.",
-      "zh": "刚运行过 hostdog setup、upgrade，或在 hostdog ui 中保存过设置时属正常；否则请按攻击处理。"
+      "en": "Expected right after \"hostdog setup\", \"hostdog upgrade\" or saving or updating in \"hostdog ui\"; otherwise treat it as an attack.",
+      "zh": "刚运行过 hostdog setup、upgrade，或在 hostdog ui 中保存过设置、更新过版本时属正常；否则请按攻击处理。"
     }
   },
   {

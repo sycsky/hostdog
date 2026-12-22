@@ -13,8 +13,9 @@ import { send as sendNow } from '../notify/channels.ts';
 import { loadRules } from '../rules.ts';
 import { Store, type StoredAlert } from '../store.ts';
 import { SEVERITIES } from '../types.ts';
+import { latestRelease, newer, placeOf, type Place } from '../update.ts';
 import { cleanText, errorText } from '../util.ts';
-import type { SaveResult } from './broker.ts';
+import { RESUME, type SaveResult, type UpdateResult } from './broker.ts';
 import { allowedProgram, configView, draftAgent, findAgents, mergeChannel, revisionOf } from './edit.ts';
 import { publicAddress, type PublicAddress } from './proxy.ts';
 
@@ -113,9 +114,15 @@ export interface UiOptions {
   /** Forwarding address with {{port}}, when the page is opened through code-server. */
   proxyUrl?: string | undefined;
   idleMs?: number;
+  /** Installs the newest version. The page stays open while the program behind it is replaced. */
+  update: (page: { session: string; port: number }) => Promise<UpdateResult>;
+  /** Session of a page that is open already. No link is needed then. */
+  resume?: string | undefined;
   /** Replaced in tests. */
   send?: typeof sendNow;
   analyse?: typeof analyse;
+  newest?: () => Promise<string>;
+  place?: Place;
 }
 
 export interface Ui {
@@ -130,12 +137,14 @@ export interface Ui {
 
 export async function startUi(o: UiOptions): Promise<Ui> {
   const token = randomBytes(32).toString('base64url');
-  const session = randomBytes(32).toString('base64url');
+  const session = o.resume ?? randomBytes(32).toString('base64url');
   const idleMs = o.idleMs ?? 15 * 60_000;
   const version = (JSON.parse(readFileSync(join(PACKAGE_ROOT, 'package.json'), 'utf8')) as { version: string }).version;
   const login = new Login();
   const programs = () => findAgents(o.service ? 0 : process.getuid!());
-  let tokenUsed = false;
+  const place = o.place ?? placeOf();
+  const update = { latest: null as string | null, checked: 0, checking: false, checkError: null as string | null, running: false, error: null as string | null };
+  let tokenUsed = o.resume !== undefined;
   let testing = false;
   let timer: NodeJS.Timeout | undefined;
   let proxy: PublicAddress | undefined;
@@ -152,9 +161,35 @@ export async function startUi(o: UiOptions): Promise<Ui> {
     }
   };
 
+  const findUpdate = async (): Promise<void> => {
+    if (update.checking) return;
+    Object.assign(update, { checking: true, checked: Date.now() });
+    try {
+      Object.assign(update, { latest: await (o.newest ?? (async () => (await latestRelease()).version))(), checkError: null });
+    } catch (e) {
+      update.checkError = safeLine(errorText(e), 300);
+    } finally {
+      update.checking = false;
+    }
+  };
+
+  const startUpdate = (): object => {
+    if (update.running) return { ok: true };
+    if (!place.can) return { ok: false, code: 'by-hand' };
+    // Restarting now would throw away what it has done so far.
+    if (withStore((s) => running(readStatus()) && Boolean(progress(s).running), false)) return { ok: false, code: 'inspecting' };
+    Object.assign(update, { running: true, error: null });
+    void o.update({ session, port: (server.address() as AddressInfo).port }).then((r) => {
+      // After a success this process is about to be replaced, so it stays "running".
+      if (!r.ok) Object.assign(update, { running: false, error: cleanText(r.error ?? 'unknown error') });
+    });
+    return { ok: true };
+  };
+
   const state = () => {
     const revision = revisionOf(o.configPath);
     const cfg = config();
+    if (cfg.updateCheck && Date.now() - update.checked > 6 * HOUR) void findUpdate();
     const status = readStatus();
     // Whole clock hours, so that the counts, the comparison and the chart all cover the same time.
     const from = Math.floor(Date.now() / HOUR) * HOUR - 23 * HOUR;
@@ -166,6 +201,7 @@ export async function startUi(o: UiOptions): Promise<Ui> {
       version,
       host: cfg.host,
       service: o.service,
+      update: { latest: update.latest, available: update.latest !== null && newer(update.latest, version), checking: update.checking, checkError: update.checkError, running: update.running, error: update.error, ...place },
       revision,
       config: configView(cfg),
       agents: programs(),
@@ -306,6 +342,13 @@ export async function startUi(o: UiOptions): Promise<Ui> {
       case 'POST /api/inspect':
         await readBody(req);
         return inspectNow();
+      case 'POST /api/update/check':
+        await readBody(req);
+        await findUpdate();
+        return { ok: update.checkError === null };
+      case 'POST /api/update':
+        await readBody(req);
+        return startUpdate();
       case 'POST /api/test-channel':
         return testChannel(((await readBody(req)) as { channel?: unknown } | null)?.channel);
       case 'POST /api/test-agent':
@@ -373,23 +416,23 @@ export async function startUi(o: UiOptions): Promise<Ui> {
 /** Entry point of the unprivileged process started by runUi(). */
 export async function serveUi(o: { configPath: string; port: number; service: boolean; proxyUrl: string | undefined }): Promise<number> {
   if (!process.send) throw new Error('internal command: use "hostdog ui"');
-  const waiting = new Map<number, (r: SaveResult) => void>();
+  const resume = process.env[RESUME];
+  delete process.env[RESUME];
+  const waiting = new Map<number, (r: SaveResult & UpdateResult) => void>();
   let next = 1;
   process.on('message', (m) => {
-    const { id, result } = m as { id: number; result: SaveResult };
+    const { id, result } = m as { id: number; result: SaveResult & UpdateResult };
     waiting.get(id)?.(result);
     waiting.delete(id);
   });
   // The open channel to the parent would keep this process alive after an error.
-  const started = startUi({
-    ...o,
-    save: (edit) =>
-      new Promise((resolve) => {
-        const id = next++;
-        waiting.set(id, resolve);
-        process.send!({ id, edit });
-      }),
-  });
+  const ask = (what: object): Promise<SaveResult & UpdateResult> =>
+    new Promise((resolve) => {
+      const id = next++;
+      waiting.set(id, resolve);
+      process.send!({ id, ...what });
+    });
+  const started = startUi({ ...o, resume, save: (edit) => ask({ edit }), update: (page) => ask({ update: page }) });
   started.catch(() => process.disconnect?.());
   const ui = await started;
   for (const s of ['SIGINT', 'SIGTERM', 'disconnect'] as const) process.once(s, () => ui.close());
@@ -408,7 +451,8 @@ export async function serveUi(o: { configPath: string; port: number; service: bo
         ...(o.proxyUrl ? ['Use the browser in which you are signed in to code-server.'] : ['If this server is remote, first run on your own computer:', `  ${tunnel}your-server`, 'In a code-server terminal, use this instead: hostdog ui --code-server']),
         'Closes after 15 idle minutes, or press Ctrl+C.',
       ];
-  console.log(`\n${lines.join('\n\n')}`);
+  if (resume) console.log(zh ? '更新完成，已打开的网页可以继续使用。按 Ctrl+C 关闭。' : 'Updated. The open page keeps working. Press Ctrl+C to close.');
+  else console.log(`\n${lines.join('\n\n')}`);
   const why = await ui.closed;
   console.log(why === 'idle' ? (zh ? '\n闲置超时，已关闭。' : '\nClosed after being idle.') : '');
   process.disconnect?.();

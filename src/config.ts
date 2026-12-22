@@ -69,6 +69,8 @@ export interface Config {
     notes: string;
   };
   retentionDays: number;
+  /** Asks npm once a day whether there is a newer version. It is only installed when someone asks for it. */
+  updateCheck: boolean;
 }
 
 export const MAX_NOTES = 2000;
@@ -93,6 +95,7 @@ export function defaultConfig(): Config {
     digestHour: 9,
     inspection: { hour: 4, model: '', maxBudgetUsd: 0.5, notes: '' },
     retentionDays: 30,
+    updateCheck: true,
   };
 }
 

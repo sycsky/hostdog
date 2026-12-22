@@ -39,6 +39,9 @@ function edit(cfg = parseConfig(CONFIG)) {
   };
 }
 
+/** Tests never ask npm for anything. */
+const offline = { newest: async () => '0.0.1', update: async () => ({ ok: true }) };
+
 let dir: string;
 let ui: Ui;
 let session: string;
@@ -50,7 +53,7 @@ before(async () => {
   dir = mkdtempSync(join(tmpdir(), 'hostdog-'));
   process.env['HOSTDOG_STATE'] = join(dir, 'state');
   writeFileSync(file(), JSON.stringify(CONFIG), { mode: 0o600 });
-  ui = await startUi({ configPath: file(), port: 0, service: false, save: async (e) => save(e, { path: file() }), send: async (c, m) => void sent.push([c, m]),
+  ui = await startUi({ configPath: file(), port: 0, service: false, save: async (e) => save(e, { path: file() }), ...offline, send: async (c, m) => void sent.push([c, m]),
     analyse: async (a) => {
       tried.push(a);
       if (a.model === 'broken') throw new Error('Not logged in');
@@ -288,7 +291,7 @@ test('code-server forwarding addresses', () => {
 });
 
 test('through code-server, one more host is accepted, and only with its own origin', async () => {
-  const u = await startUi({ configPath: file(), port: 0, service: false, save: async () => ({ ok: true }), proxyUrl: 'https://code.example.com/proxy/{{port}}/' });
+  const u = await startUi({ configPath: file(), port: 0, service: false, save: async () => ({ ok: true }), ...offline, proxyUrl: 'https://code.example.com/proxy/{{port}}/' });
   try {
     assert.equal(u.url, `https://code.example.com/proxy/${u.port}/`);
     const get = async (headers: Record<string, string>) => (await call('GET', '/', { port: u.port, headers })).status;
@@ -309,7 +312,7 @@ test('the page only uses relative addresses, so it works below /proxy/<port>/', 
 });
 
 test('closes when idle; background refreshes do not keep it open', async () => {
-  const u = await startUi({ configPath: file(), port: 0, service: false, save: async () => ({ ok: true }), idleMs: 400 });
+  const u = await startUi({ configPath: file(), port: 0, service: false, save: async () => ({ ok: true }), ...offline, idleMs: 400 });
   const login = await call('POST', '/api/login', { body: { token: u.token }, port: u.port });
   const id = (JSON.parse(login.text) as { session: string }).session;
   const started = Date.now();
@@ -318,6 +321,57 @@ test('closes when idle; background refreshes do not keep it open', async () => {
   clearInterval(refresh);
   assert.ok(Date.now() - started < 1500);
   await assert.rejects(call('GET', '/', { port: u.port }));
+});
+
+test('updates: shown, started once, and refused during an inspection or where npm has to do it', async () => {
+  let finish: (r: { ok: boolean; error?: string }) => void = () => {};
+  const asked: Array<{ session: string; port: number }> = [];
+  const make = (o: object) => startUi({ configPath: file(), port: 0, service: false, save: async () => ({ ok: true }), newest: async () => '99.0.0', update: (p) => (asked.push(p), new Promise((r) => (finish = r))), place: { mode: 'global', can: true, command: 'x' }, ...o });
+  const u = await make({});
+  const byHand = await make({ place: { mode: 'source', can: false, command: 'git pull' } });
+  try {
+    assert.equal((await call('POST', '/api/update', { port: u.port, body: {} })).status, 401);
+    const id = (JSON.parse((await call('POST', '/api/login', { body: { token: u.token }, port: u.port })).text) as { session: string }).session;
+    const api = async (method: string, path: string, session = id, port = u.port) => JSON.parse((await call(method, path, { port, headers: { 'x-hostdog-session': session }, ...(method === 'POST' ? { body: {} } : {}) })).text);
+    await api('GET', '/api/state');
+    const { update } = await api('GET', '/api/state');
+    assert.deepEqual([update.latest, update.available, update.can, update.running], ['99.0.0', true, true, false]);
+
+    const store = new Store(join(dir, 'state'));
+    store.setKv('status', JSON.stringify({ beat: Date.now(), pid: process.pid, collectors: [], outbox: 0 }));
+    store.setKv('inspection.running', String(Date.now()));
+    assert.equal((await api('POST', '/api/update')).code, 'inspecting');
+    store.setKv('inspection.running', '');
+    store.close();
+
+    assert.deepEqual(await api('POST', '/api/update'), { ok: true });
+    await api('POST', '/api/update');
+    assert.deepEqual(asked, [{ session: id, port: u.port }]);
+    assert.equal((await api('GET', '/api/state')).update.running, true);
+    finish({ ok: false, error: 'no\u001b[31m luck' });
+    await new Promise((r) => setTimeout(r, 20));
+    const after = (await api('GET', '/api/state')).update;
+    assert.deepEqual([after.running, after.error], [false, 'no luck']);
+
+    const other = (JSON.parse((await call('POST', '/api/login', { body: { token: byHand.token }, port: byHand.port })).text) as { session: string }).session;
+    assert.equal((await api('POST', '/api/update', other, byHand.port)).code, 'by-hand');
+    assert.equal(asked.length, 1);
+  } finally {
+    u.close();
+    byHand.close();
+  }
+});
+
+test('after an update the open page stays signed in, and no link works', async () => {
+  const resume = 'r'.repeat(43);
+  const u = await startUi({ configPath: file(), port: 0, service: false, save: async () => ({ ok: true }), ...offline, resume });
+  try {
+    assert.equal((await call('GET', '/api/state', { port: u.port, headers: { 'x-hostdog-session': resume } })).status, 200);
+    assert.equal((await call('GET', '/api/state', { port: u.port, headers: { 'x-hostdog-session': 'x'.repeat(43) } })).status, 401);
+    assert.equal((await call('POST', '/api/login', { body: { token: u.token }, port: u.port })).status, 410);
+  } finally {
+    u.close();
+  }
 });
 
 test('"hostdog ui" reports a port that is in use and exits', () => {

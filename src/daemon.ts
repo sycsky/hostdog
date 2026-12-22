@@ -4,7 +4,7 @@ import { FileCollector } from './collectors/files.ts';
 import { JournalCollector } from './collectors/journal.ts';
 import { NetworkCollector } from './collectors/network.ts';
 import { ProcessCollector } from './collectors/process.ts';
-import { BUILTIN_RULES, type Config } from './config.ts';
+import { BUILTIN_RULES, PACKAGE_ROOT, type Config } from './config.ts';
 import { Engine } from './engine.ts';
 import { digestLine, Inspector, type InspectorOptions } from './inspect/inspector.ts';
 import { alertMessage, followUpMessage, formatTime, levelName, strings, type Message } from './format.ts';
@@ -14,6 +14,7 @@ import { loadRules } from './rules.ts';
 import { Store } from './store.ts';
 import { rank, SEVERITIES } from './types.ts';
 import type { Alert, Analysis, Collector, CollectorStatus, HostEvent, Severity } from './types.ts';
+import { newer, versionAt } from './update.ts';
 import { clip, errorText, log } from './util.ts';
 
 /** Too frequent to store one by one; they are kept only when a rule matches. */
@@ -36,6 +37,8 @@ export interface DaemonOptions {
   analyse?: typeof analyse;
   look?: InspectorOptions['look'];
   judge?: InspectorOptions['judge'];
+  /** Asks for the newest version, for the digest. Without it, nothing is asked. */
+  newest?: () => Promise<string>;
 }
 
 export class Daemon {
@@ -51,10 +54,14 @@ export class Daemon {
   private settled: NodeJS.Timeout | undefined;
   private inspecting: NodeJS.Timeout | undefined;
   private stopping = false;
+  private readonly newest: DaemonOptions['newest'];
+  private asked = 0;
+  private available = '';
 
   constructor(cfg: Config, stateDir: string, store: Store, opts: DaemonOptions = {}) {
     this.cfg = cfg;
     this.store = store;
+    this.newest = cfg.updateCheck ? opts.newest : undefined;
     const rules = loadRules(BUILTIN_RULES, cfg.rules.dir, cfg.rules.disable);
     this.engine = new Engine(rules, store.dedupe);
     this.dispatcher = new Dispatcher(cfg.channels, store, (n, min) => this.limited(n, min), opts.send);
@@ -255,6 +262,8 @@ export class Daemon {
     if (archived.length) lines.push(`${t.archived}:`, ...archived.slice(0, 20).map((a) => `  ${a.alert.id} ${a.alert.title[lang]}`));
     const inspection = digestLine(this.cfg, this.store, now);
     if (inspection) lines.push(inspection);
+    const current = versionAt(PACKAGE_ROOT) ?? '';
+    if (this.available && newer(this.available, current)) lines.push(t.update(current, this.available));
     const gaps = this.coverage().filter((s) => s.state !== 'ok');
     lines.push(`${t.coverage}: ${gaps.length ? gaps.map((s) => `${s.name} ${s.state} (${s.detail})`).join('; ') : 'OK'}`);
     return { severity: 'info', title: `📋 ${t.digestTitle}`, text: lines.join('\n') };
@@ -264,6 +273,10 @@ export class Daemon {
     if (this.stopping) return;
     try {
       this.store.setKv('status', JSON.stringify({ beat: now, pid: process.pid, collectors: this.coverage(), outbox: this.store.outboxSize() }));
+      if (this.newest && now - this.asked >= 24 * 3600_000) {
+        this.asked = now;
+        this.newest().then((v) => (this.available = v), (e: unknown) => log('info', `looking for a newer version: ${errorText(e)}`));
+      }
       const d = new Date(now);
       const today = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
       if (this.cfg.digestHour !== null && d.getHours() === this.cfg.digestHour && this.store.getKv('digest') !== today) {

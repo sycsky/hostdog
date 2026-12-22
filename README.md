@@ -39,17 +39,33 @@ hostdog doctor        # check configuration and permissions
 | `hostdog ui` | settings and alerts in your browser |
 | `hostdog inspect` | have the Agent inspect the whole machine now |
 | `hostdog login` | sign in to Claude Code with your own Claude subscription (`--console`: API billing) |
-| `npm install -g hostdog@latest && hostdog upgrade` | upgrade |
+| `hostdog upgrade` | update to the newest version, including the installed service |
 | `hostdog uninstall [--purge]` | remove |
 
 ## Limits you should know about
 
-- **Root can switch it off.** An attacker with root can stop hostdog or delete its records. Version 0.1 does not yet send its log to another machine or raise an alarm when it goes silent. If the daily digest stops arriving, find out why.
+- **Root can switch it off.** An attacker with root can stop hostdog or delete its records. It does not yet send its log to another machine or raise an alarm when it goes silent. If the daily digest stops arriving, find out why.
 - **Short-lived processes can be missed.** Processes are polled every 2 seconds.
 - **It starts from today.** The first run records the current files and ports as normal. It flags known-bad content already there, but it cannot tell that an existing SSH key is not yours.
 - **It only alerts.** It never blocks addresses or kills processes.
 
 It complements firewalls, updates and backups; it does not replace them.
+
+## Updates
+
+hostdog asks npm once a day whether there is a newer version, and says so in the daily digest and in `hostdog ui`. It never updates by itself: click "Update" in the page, or run `hostdog upgrade`.
+
+Before it replaces anything, it checks that npm lists the package as built by this public repository's release workflow, checks the checksum, and tries the new version out. A version uploaded with a stolen npm login is refused. If the service does not start with the new version, the previous one comes back. The page stays open during the update; detection pauses for a few seconds.
+
+| Installed as | Update from the page |
+|---|---|
+| Service (`hostdog setup`) | yes |
+| `npm install -g`, in a directory you can write to | yes; a running `hostdog run` restarts by itself |
+| `npm install -g` with sudo, npx, pnpm, source | no; the page shows the command to run |
+
+The page updates the service in `/opt/hostdog`, not the `hostdog` command from npm. An older command still works, but it cannot take the service back to its own version. Updates need access to `registry.npmjs.org`. `"updateCheck": false` turns the daily check off.
+
+Version 0.1 cannot do this yet. Run once: `npm install -g hostdog@latest && hostdog upgrade`.
 
 ## AI triage (optional, off by default)
 
@@ -134,7 +150,8 @@ It closes after 15 idle minutes. Stored secrets can be replaced there but never 
   "collectors": { "files": { "paths": ["/var/www/html/*.php"] } },
   "rules": { "disable": ["ssh-new-source"] },
   "digestHour": 9,
-  "retentionDays": 30
+  "retentionDays": 30,
+  "updateCheck": true
 }
 ```
 
@@ -177,6 +194,7 @@ npm ci
 npm test              # Node.js 22.18 or later
 npm run typecheck
 npm run build && node dist/cli.js run     # run in the foreground, printing alerts
+CI=true node test/service/check.mjs       # installs a real service: throwaway machines only
 ```
 
 New alert channels go in `src/notify/channels.ts`, Agents in `src/agents/backends.ts`, and collectors implement `Collector` from `src/types.ts`. The settings page is plain JavaScript in `web/`, with its server in `src/ui/`.

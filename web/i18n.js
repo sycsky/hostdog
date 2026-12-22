@@ -71,6 +71,14 @@ export const T = {
       item: '每日巡检', itemOff: '启用 Agent 后每天自动检查整台机器', itemNever: '还没有巡检过', itemNoTime: '没有设置定时',
     },
 
+    update: {
+      title: '版本与更新', current: '当前版本', latest: '最新版本', newest: '已是最新', can: '可更新', unknown: '还没有查到', check: '检查更新', checking: '正在检查…', notes: '更新内容',
+      to: (v) => `更新到 v${v}`, banner: (v) => `hostdog v${v} 可以更新了`, bannerText: (v) => `当前是 v${v}。`, see: '查看',
+      how: '会先核对安装包确实由公开仓库构建，试运行通过后再替换。', pauseService: '更新时检测会中断几秒；新版本启动不了，会自动换回当前版本。', pauseGlobal: '正在前台运行的 hostdog run 会自动重启并换用新版本。',
+      working: '正在更新，请不要关闭页面…', done: (v) => `已更新到 v${v}。`, failed: '没有更新成功，仍在使用原来的版本：', checkFailed: '检查更新失败：', byHand: '这种安装方式不能在网页上更新，请在服务器上运行：', orByHand: '也可以在服务器上运行：',
+      dirty: '请先保存或放弃未保存的改动。', inspecting: '正在巡检，请等它完成后再更新。', late: '等了很久还没有恢复。请到服务器上重新运行 hostdog ui，并查看终端里的提示。',
+    },
+
     dirty: '有未保存的改动', discard: '放弃', save: '保存', saveRestart: '保存并重启', saving: '正在保存…', savingRestart: '正在保存并重启服务…',
     saved: '已保存。', savedLive: '已保存，监控正在换用新设置。', savedRestarted: '已保存，服务已重启。改动配置本身会触发一条“自身配置被修改”告警，属正常。',
     conflict: '配置文件刚被别处修改过。请放弃改动，重新载入后再改。', rolledBack: '服务无法用新配置启动，已恢复原配置：', invalid: '没有保存：',
@@ -148,6 +156,14 @@ export const T = {
       notes: 'What is normal on this machine', notesHelp: 'For the AI to read, to avoid false alarms. For example: tunnel.sh is our maintenance channel; the 2 am backup uploads to object storage.', notesHint: 'Optional',
       history: 'Past inspections', doneClean: 'Inspection finished: nothing suspicious found.', doneFound: (n) => `Inspection finished: ${n} ${n === 1 ? 'finding' : 'findings'} to look at.`, doneFailed: 'The inspection did not finish.',
       item: 'Daily inspection', itemOff: 'With an Agent, the whole machine is checked every day', itemNever: 'Has not run yet', itemNoTime: 'Not scheduled',
+    },
+
+    update: {
+      title: 'Version and updates', current: 'Installed', latest: 'Newest', newest: 'Up to date', can: 'Update available', unknown: 'Not known yet', check: 'Check for updates', checking: 'Checking…', notes: 'What is new',
+      to: (v) => `Update to v${v}`, banner: (v) => `hostdog v${v} is available`, bannerText: (v) => `This is v${v}.`, see: 'View',
+      how: 'hostdog first checks that the package was built by the public repository, and tries it out before replacing anything.', pauseService: 'Detection pauses for a few seconds. If the new version does not start, this one comes back.', pauseGlobal: 'A "hostdog run" in the foreground restarts with the new version by itself.',
+      working: 'Updating. Please keep this page open…', done: (v) => `Updated to v${v}.`, failed: 'The update did not work, and the previous version is still in use: ', checkFailed: 'Could not check for updates: ', byHand: 'This kind of installation cannot be updated from the page. Run this on the server:', orByHand: 'Or run this on the server:',
+      dirty: 'Save or discard your changes first.', inspecting: 'An inspection is running. Update when it has finished.', late: 'This is taking too long. Run hostdog ui on the server again and look at what the terminal says.',
     },
 
     dirty: 'Unsaved changes', discard: 'Discard', save: 'Save', saveRestart: 'Save and restart', saving: 'Saving…', savingRestart: 'Saving and restarting the service…',

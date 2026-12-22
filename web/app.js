@@ -9,6 +9,7 @@ const SECTION_ICON = { login: 'key-round', account: 'user-round', autostart: 'ca
 const INSTALL = { claude: 'sudo npm install -g @anthropic-ai/claude-code', pi: 'sudo npm install -g @earendil-works/pi-coding-agent' };
 const MODELS = ['haiku', 'sonnet', 'opus'];
 const KEY_NAME = /^[A-Z][A-Z0-9_]{0,60}_API_KEY$/;
+const CHANGES = 'https://github.com/sycsky/hostdog/blob/main/CHANGELOG.md';
 const app = document.getElementById('app');
 const proxied = location.protocol === 'https:';
 
@@ -26,6 +27,7 @@ let busy = false;
 let agreed = false;
 let showErrors = false;
 let customModel = false;
+let updating = false; // from the click until the new version answers
 let trial = null; // last connection test: { state, text, detail }
 let account = { path: null, info: undefined }; // info: undefined = loading, null = unknown
 const tests = new Map(); // channel -> { state, text }
@@ -242,6 +244,12 @@ function hero() {
     })));
 }
 
+function updateBanner() {
+  const u = data.update;
+  return u.available && h('section', { cls: 'card banner' }, icon('circle-arrow-up'), h('div', { cls: 'grow' }, h('b', {}, t().update.banner(u.latest)), h('small', {}, t().update.bannerText(data.version))),
+    button(t().update.see, { cls: 'main', id: 'update-see', onclick: openUpdate }));
+}
+
 function tiles() {
   return h('div', { cls: 'tiles' }, LEVELS.map((l) => {
     const n = data.last24h[l];
@@ -314,6 +322,87 @@ function checklist() {
     h('div', { cls: 'progress', 'aria-hidden': 'true' }, items.map((_, i) => h('i', { cls: i < done ? 'on' : '' }))),
     h('ul', {}, items.map(([state, title, text, href]) => h('li', {}, h(href ? 'a' : 'div', { href, cls: `item ${state}` },
       icon({ ok: 'circle-check', bad: 'circle-alert', todo: 'plus' }[state]), h('span', { cls: 'grow' }, h('b', {}, title), h('small', {}, text)), href && icon('chevron-right', 'go'))))));
+}
+
+/* ---- updates ---- */
+
+let drawUpdate = () => {};
+
+function openUpdate() {
+  const x = t().update;
+  let error = '';
+  let checking = false;
+  const el = dialog('modal', x.title, () => { drawUpdate = () => {}; });
+  const check = () => guard(async () => {
+    checking = true;
+    error = '';
+    drawUpdate();
+    try {
+      await call('POST', 'api/update/check', {});
+      await load(true);
+    } finally {
+      checking = false;
+      drawUpdate();
+    }
+    render();
+  });
+  const start = () => guard(async () => {
+    error = '';
+    updating = true;
+    drawUpdate();
+    try {
+      const r = await call('POST', 'api/update', {});
+      if (r.ok) await untilUpdated();
+      else error = r.code === 'inspecting' ? x.inspecting : x.byHand;
+    } finally {
+      updating = false;
+      if (data && draft) drawUpdate();
+    }
+  });
+  drawUpdate = () => {
+    const u = data.update;
+    const problem = error || (u.error ? x.failed + u.error : '') || (u.checkError ? x.checkFailed + u.checkError : '');
+    const row = (label, ...value) => h('div', {}, h('dt', {}, label), h('dd', {}, value));
+    el.replaceChildren(h('header', {}, h('h2', { cls: 'grow' }, x.title), iconButton(t().close, 'x', () => el.close())),
+      h('div', { cls: 'scroll' },
+        h('dl', { cls: 'meta versions' }, row(x.current, h('code', {}, `v${data.version}`)),
+          row(x.latest, u.latest ? [h('code', {}, `v${u.latest}`), u.available ? chip('accent', x.can) : chip('ok', x.newest)] : x.unknown,
+            u.available && h('a', { cls: 'link', href: CHANGES, target: '_blank', rel: 'noopener noreferrer' }, x.notes))),
+        updating ? h('p', { cls: 'result wait', role: 'status' }, icon('loader-circle'), h('span', {}, x.working))
+          : [
+            problem && h('p', { cls: 'result bad', role: 'alert' }, icon('circle-alert'), h('span', { cls: 'wrap' }, problem)),
+            u.available && u.can && h('p', { cls: 'soft' }, `${x.how}${lang === 'zh' ? '' : ' '}${data.service ? x.pauseService : x.pauseGlobal}`),
+            u.available && isDirty() && u.can && h('p', { cls: 'soft' }, x.dirty),
+            u.available && (!u.can || u.error) && [h('p', { cls: 'soft' }, u.can ? x.orByHand : x.byHand), command(u.command)],
+          ]),
+      h('footer', {}, button(checking || u.checking ? x.checking : x.check, { cls: 'ghost', id: 'update-check', disabled: checking || u.checking || updating, onclick: check }, 'refresh-cw'),
+        u.available && u.can && button(x.to(u.latest), { cls: 'main', id: 'update-start', disabled: updating || isDirty(), onclick: start }, 'circle-arrow-up')));
+  };
+  drawUpdate();
+}
+
+/** The server goes away for a moment and comes back as the new version, which knows this session. */
+async function untilUpdated() {
+  const from = data.version;
+  const until = Date.now() + 5 * 60_000;
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 1500));
+    let now;
+    try {
+      now = await call('GET', 'api/state', undefined, true);
+    } catch (e) {
+      if (!(e instanceof Closed) || e.message === 'login') throw e;
+      if (Date.now() > until) return dead(t().closedTitle, t().update.late);
+      continue;
+    }
+    if (now.version !== from) {
+      sessionStorage.setItem('updated', now.version);
+      location.reload();
+      return new Promise(() => {}); // nothing more to do on this page
+    }
+    data = now;
+    if (!now.update.running) return undefined;
+  }
 }
 
 /* ---- alerts ---- */
@@ -663,7 +752,7 @@ let followTimer;
 /** Looks more often while an inspection runs. */
 function follow() {
   clearTimeout(followTimer);
-  if (data && working(data)) followTimer = setTimeout(() => guard(refresh), 2000);
+  if (data && (working(data) || data.update.checking)) followTimer = setTimeout(() => guard(refresh), 2000);
 }
 
 /** What the server's whole hours are on the reader's clock. */
@@ -745,7 +834,7 @@ const PAGES = {
     needAccount(savedAccountPath());
     return [
       data.status.waiting > 0 && h('p', { cls: 'result bad' }, icon('circle-alert'), t().waiting(data.status.waiting)),
-      hero(), tiles(),
+      updateBanner(), hero(), tiles(),
       h('div', { cls: 'split' }, chart(), checklist()),
       card(t().recent, { cls: 'flush', extra: alerts.length > 0 && h('a', { cls: 'link', href: '#alerts', onclick: () => { level = 'all'; query = ''; } }, t().viewAll) },
         alerts.length ? alertRows(alerts.slice(0, 6)) : empty('shield-check', t().noAlerts, t().noAlertsText)),
@@ -876,7 +965,7 @@ function drawFrame() {
       h('div', { title: data.host }, icon('terminal'), h('span', { cls: 'grow clip' }, data.host)),
       h('div', {}, h('i', { cls: `dot ${data.status.running ? 'ok' : 'bad'}` }), h('span', { cls: 'grow' }, t().monitor), h('span', {}, data.status.running ? t().on : t().off)),
       h('div', { title: text }, h('i', { cls: `dot ${{ ok: 'ok', bad: 'bad', todo: '' }[state]}` }), h('span', { cls: 'grow' }, 'Agent'), h('span', { cls: 'clip' }, data.config.agent.backend === 'none' ? t().state.disabled : t()[data.config.agent.backend])),
-      h('div', { cls: 'soft' }, `v${data.version}`)));
+      h('button', { type: 'button', cls: 'version', id: 'version', title: t().update.title, onclick: openUpdate }, h('span', { cls: 'grow' }, `v${data.version}`), data.update.available ? h('em', {}, t().update.can) : t().update.check)));
   shell.top.replaceChildren(h('span', { cls: 'mark phone' }, logo()), h('h1', { tabindex: '-1', 'aria-label': t().nav[current] }, h('span', { cls: 'long' }, t().nav[current]), h('span', { cls: 'short' }, t().navShort[current])), h('span', { cls: 'grow' }),
     h('span', { cls: `live ${data.status.running ? 'ok' : 'bad'}` }, h('i', { cls: 'dot' }), h('span', {}, data.status.running ? t().on : t().off)),
     iconButton(t().refresh, 'refresh-cw', () => guard(async () => { await load(); if (!isDirty()) loadDraft(); if (savedAccountPath()) needAccount(savedAccountPath(), true); render(); }), { id: 'refresh' }),
@@ -914,11 +1003,12 @@ let poll;
 
 /** Keeps the page current without counting as activity. */
 async function refresh() {
-  if (document.hidden || busy) return;
+  if (document.hidden || busy || updating) return;
   const known = new Set(alerts.map((a) => a.id));
   const before = data;
   await load(true);
   follow();
+  drawUpdate();
   const fresh = alerts.find((a) => !known.has(a.id) && ['critical', 'high'].includes(a.severity));
   if (fresh) toast('news', t().newAlert + fresh.title[lang], { label: t().open, run: () => openAlert(fresh.id) });
   if (working(before) && !working(data)) {
@@ -954,6 +1044,9 @@ async function start() {
   addEventListener('hashchange', () => { if (draft) render(true); });
   addEventListener('beforeunload', (e) => { if (isDirty()) e.preventDefault(); });
   poll = setInterval(() => guard(refresh), 10_000);
+  const updated = sessionStorage.getItem('updated');
+  sessionStorage.removeItem('updated');
+  if (updated) toast('ok', t().update.done(updated));
   follow();
 }
 

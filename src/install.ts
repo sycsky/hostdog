@@ -1,8 +1,10 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, chownSync, copyFileSync, cpSync, existsSync, lchownSync, lstatSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, chownSync, copyFileSync, cpSync, existsSync, lchownSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { untrustedReason } from './agents/trust.ts';
 import { INSTALL_DIR, PACKAGE_ROOT, SYSTEM_CONFIG, SYSTEM_STATE, type Config } from './config.ts';
+import { newer, versionAt } from './update.ts';
+import { errorText } from './util.ts';
 
 export const USER = 'hostdog';
 export const UNIT_PATH = '/etc/systemd/system/hostdog.service';
@@ -80,8 +82,9 @@ function ownByRoot(path: string): void {
 /**
  * Copies the program to a directory only root can write to. The npm directory is often writable by a
  * normal user, who could otherwise change what the service runs. Returns the Node path to use.
+ * With `keepOld`, the previous copy stays next to it as "<directory>.old".
  */
-export function installFiles(prefix = '', source = PACKAGE_ROOT, node = nodeSource()): string {
+export function installFiles(prefix = '', source = PACKAGE_ROOT, node = nodeSource(), keepOld = false): string {
   if (!existsSync(join(source, 'dist', 'cli.js'))) throw new Error('dist/cli.js is missing: run "npm run build" first');
   const target = prefix + INSTALL_DIR;
   const staging = `${target}.new`;
@@ -102,8 +105,39 @@ export function installFiles(prefix = '', source = PACKAGE_ROOT, node = nodeSour
   rmSync(old, { recursive: true, force: true });
   if (existsSync(target)) renameSync(target, old);
   renameSync(staging, target);
-  rmSync(old, { recursive: true, force: true });
+  if (!keepOld) rmSync(old, { recursive: true, force: true });
   return nodePath;
+}
+
+/** Installs this version, and puts the previous one back if `restart` throws. */
+export function replaceFiles(restart: () => void, prefix = '', source = PACKAGE_ROOT, node = nodeSource()): void {
+  const target = prefix + INSTALL_DIR;
+  const unit = prefix + UNIT_PATH;
+  const oldUnit = existsSync(unit) ? readFileSync(unit) : undefined;
+  const nodePath = installFiles(prefix, source, node, true);
+  writeFileSync(unit, unitFile(nodePath), { mode: 0o644 });
+  try {
+    restart();
+  } catch (e) {
+    if (!existsSync(`${target}.old`) || !oldUnit) throw e;
+    rmSync(target, { recursive: true, force: true });
+    renameSync(`${target}.old`, target);
+    writeFileSync(unit, oldUnit, { mode: 0o644 });
+    let outcome = 'the previous version is running again';
+    try {
+      restart();
+    } catch (again) {
+      outcome = `the previous version did not start either: ${errorText(again)}`;
+    }
+    throw new Error(`${errorText(e)}; ${outcome}`);
+  }
+  rmSync(`${target}.old`, { recursive: true, force: true });
+}
+
+/** An old copy of the command must not quietly take the service back to its own version. */
+export function refuseOlder(prefix = '', source = PACKAGE_ROOT): void {
+  const [ours, installed] = [versionAt(source), versionAt(prefix + INSTALL_DIR)];
+  if (ours && installed && newer(installed, ours)) throw new Error(`the installed service is newer (${installed}) than this copy of hostdog (${ours}): run "npm install -g hostdog@latest" first`);
 }
 
 function must(command: string, args: string[]): string {
@@ -139,6 +173,7 @@ export const writeConfigFile = (cfg: Config, path: string, gid?: number): void =
 export function applySetup(cfg: Config, say: (s: string) => void): void {
   requireRoot();
   if (!existsSync('/run/systemd/system')) throw new Error('systemd is not running here; start "hostdog run" from your own supervisor instead');
+  refuseOlder();
   if (spawnSync('id', ['-u', USER]).status !== 0) {
     say(`creating system user ${USER}`);
     must('useradd', ['--system', '--user-group', '--no-create-home', '--home-dir', SYSTEM_STATE, '--shell', '/usr/sbin/nologin', USER]);
@@ -146,17 +181,12 @@ export function applySetup(cfg: Config, say: (s: string) => void): void {
   const gid = Number(must('id', ['-g', USER]));
   say(`writing ${SYSTEM_CONFIG}`);
   writeConfigFile(cfg, SYSTEM_CONFIG, gid);
-  applyFiles(say);
+  say(`installing to ${INSTALL_DIR}`);
+  writeFileSync(UNIT_PATH, unitFile(installFiles()), { mode: 0o644 });
+  must('systemctl', ['daemon-reload']);
   must('systemctl', ['enable', 'hostdog.service']);
   say('starting hostdog.service');
   restartService();
-}
-
-function applyFiles(say: (s: string) => void): void {
-  say(`installing to ${INSTALL_DIR}`);
-  const node = installFiles();
-  writeFileSync(UNIT_PATH, unitFile(node), { mode: 0o644 });
-  must('systemctl', ['daemon-reload']);
 }
 
 /** Throws if the service does not stay up. */
@@ -172,9 +202,12 @@ export function restartService(): void {
 export function applyUpgrade(say: (s: string) => void): void {
   requireRoot();
   if (!existsSync(SYSTEM_CONFIG)) throw new Error('hostdog is not set up yet: run "hostdog setup"');
-  applyFiles(say);
-  say('starting hostdog.service');
-  restartService();
+  refuseOlder();
+  say(`installing to ${INSTALL_DIR} and restarting hostdog.service`);
+  replaceFiles(() => {
+    must('systemctl', ['daemon-reload']);
+    restartService();
+  });
 }
 
 /** Runs as root. */
