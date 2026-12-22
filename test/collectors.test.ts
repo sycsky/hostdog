@@ -63,18 +63,18 @@ test('authorized_keys are summarised, and other content in them is never shown',
 test('sees a new program in a temporary directory', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'hostdog-'));
   const bin = join(dir, 'dropper');
-  copyFileSync('/bin/sleep', bin);
+  copyFileSync('/bin/bash', bin); // not sleep: in newer Ubuntu that is one program with many names, and stops under a new one
   chmodSync(bin, 0o755);
   const c = new ProcessCollector(1);
   await c.once(() => {});
-  const child = spawn(bin, ['20']);
+  const child = spawn(bin, ['-c', 'read x']);
   try {
     await new Promise((r) => setTimeout(r, 100));
     const events: HostEvent[] = [];
     await c.once((e) => events.push(e));
     const e = events.find((x) => x.fields['pid'] === child.pid);
     assert.equal(e?.fields['exe'], bin);
-    assert.equal(e?.fields['cmdline'], `${bin} 20`);
+    assert.equal(e?.fields['cmdline'], `${bin} -c read x`);
     assert.equal(e?.fields['uid'], process.getuid!());
   } finally {
     child.kill();
