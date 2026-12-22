@@ -1,0 +1,26 @@
+{
+  "name": "hostdog",
+  "version": "0.1.0",
+  "description": "Host intrusion watchdog for Linux servers: rule-based detection, instant alerts, optional AI triage with Claude Code or Pi.",
+  "type": "module",
+  "bin": { "hostdog": "dist/cli.js" },
+  "files": ["dist", "rules", "web", "README.md", "README.zh-CN.md", "LICENSE", "SECURITY.md", "CHANGELOG.md"],
+  "engines": { "node": ">=22.13.0" },
+  "os": ["linux"],
+  "scripts": {
+    "clean": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\"",
+    "typecheck": "tsc --noEmit",
+    "build": "npm run clean && tsc -p tsconfig.build.json && node -e \"fs.chmodSync('dist/cli.js',0o755)\"",
+    "test": "node --test 'test/*.test.ts'",
+    "prepack": "npm run build"
+  },
+  "keywords": ["security", "intrusion-detection", "hids", "linux", "server", "monitoring", "claude-code", "pi-agent", "feishu", "dingtalk", "telegram", "slack"],
+  "license": "Apache-2.0",
+  "repository": { "type": "git", "url": "git+https://github.com/sycsky/hostdog.git" },
+  "homepage": "https://github.com/sycsky/hostdog#readme",
+  "bugs": { "url": "https://github.com/sycsky/hostdog/issues" },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "typescript": "7.1.2"
+  }
+}

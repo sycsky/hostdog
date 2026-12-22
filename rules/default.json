@@ -1,0 +1,1072 @@
+[
+  {
+    "id": "ssh-bruteforce",
+    "title": {
+      "en": "SSH password guessing",
+      "zh": "SSH 暴力破解"
+    },
+    "severity": "low",
+    "event": "ssh.failed",
+    "threshold": {
+      "count": 10,
+      "windowSec": 300,
+      "groupBy": [
+        "ip"
+      ]
+    },
+    "dedupeSec": 21600,
+    "mitre": "T1110",
+    "advice": {
+      "en": "Common on servers reachable from the internet. Turn off password logins and use keys.",
+      "zh": "公网服务器上很常见。建议关闭密码登录，只用密钥。"
+    }
+  },
+  {
+    "id": "ssh-bruteforce-heavy",
+    "title": {
+      "en": "Heavy SSH password guessing",
+      "zh": "高强度 SSH 暴力破解"
+    },
+    "severity": "medium",
+    "event": "ssh.failed",
+    "threshold": {
+      "count": 100,
+      "windowSec": 600,
+      "groupBy": [
+        "ip"
+      ]
+    },
+    "dedupeSec": 86400,
+    "mitre": "T1110",
+    "advice": {
+      "en": "Consider blocking this address at the firewall.",
+      "zh": "建议在防火墙封禁该地址。"
+    }
+  },
+  {
+    "id": "ssh-login-after-bruteforce",
+    "title": {
+      "en": "SSH login succeeded after many failures from the same address",
+      "zh": "同一地址多次失败后 SSH 登录成功"
+    },
+    "severity": "critical",
+    "event": "ssh.accepted",
+    "after": {
+      "event": "ssh.failed",
+      "count": 10,
+      "windowSec": 3600,
+      "groupBy": [
+        "ip"
+      ]
+    },
+    "dedupeBy": [
+      "ip",
+      "user"
+    ],
+    "mitre": "T1110",
+    "advice": {
+      "en": "If this was not you, the account is compromised: end its sessions, then change its password and keys.",
+      "zh": "如果不是本人操作，该账号很可能已失陷：先断开其会话，再更换密码和密钥。"
+    }
+  },
+  {
+    "id": "ssh-root-password-login",
+    "title": {
+      "en": "root logged in over SSH with a password",
+      "zh": "root 使用密码通过 SSH 登录"
+    },
+    "severity": "high",
+    "event": "ssh.accepted",
+    "when": {
+      "all": [
+        {
+          "field": "user",
+          "op": "eq",
+          "value": "root"
+        },
+        {
+          "field": "method",
+          "op": "regex",
+          "value": "^(password|keyboard-interactive)"
+        }
+      ]
+    },
+    "dedupeBy": [
+      "ip"
+    ],
+    "mitre": "T1078",
+    "advice": {
+      "en": "Set \"PermitRootLogin prohibit-password\" in sshd_config.",
+      "zh": "建议在 sshd_config 中设置 PermitRootLogin prohibit-password。"
+    }
+  },
+  {
+    "id": "ssh-new-source",
+    "title": {
+      "en": "SSH login from an address not seen before for this user",
+      "zh": "用户从未见过的地址 SSH 登录"
+    },
+    "severity": "medium",
+    "event": "ssh.accepted",
+    "when": {
+      "field": "newSource",
+      "op": "eq",
+      "value": true
+    },
+    "dedupeBy": [
+      "user",
+      "ip"
+    ],
+    "mitre": "T1078",
+    "advice": {
+      "en": "Confirm with the account owner.",
+      "zh": "请向账号所有者确认。"
+    }
+  },
+  {
+    "id": "log-forged",
+    "title": {
+      "en": "A non-root process wrote fake SSH log entries",
+      "zh": "非 root 进程伪造 SSH 日志"
+    },
+    "severity": "high",
+    "event": "log.forged",
+    "dedupeBy": [
+      "uid"
+    ],
+    "mitre": "T1565.001"
+  },
+  {
+    "id": "priv-auth-failures",
+    "title": {
+      "en": "Repeated sudo or su password failures",
+      "zh": "sudo/su 密码连续错误"
+    },
+    "severity": "medium",
+    "event": "priv.failed",
+    "threshold": {
+      "count": 3,
+      "windowSec": 600,
+      "groupBy": [
+        "user"
+      ]
+    },
+    "mitre": "T1548.003"
+  },
+  {
+    "id": "priv-denied",
+    "title": {
+      "en": "User tried sudo without permission",
+      "zh": "无权限用户尝试使用 sudo"
+    },
+    "severity": "medium",
+    "event": "priv.denied",
+    "dedupeBy": [
+      "user"
+    ],
+    "mitre": "T1548.003"
+  },
+  {
+    "id": "user-created",
+    "title": {
+      "en": "New user account",
+      "zh": "新建用户账号"
+    },
+    "severity": "medium",
+    "event": "user.created",
+    "dedupeBy": [
+      "user"
+    ],
+    "mitre": "T1136.001"
+  },
+  {
+    "id": "user-privileged-group",
+    "title": {
+      "en": "User added to a privileged group",
+      "zh": "用户被加入特权组"
+    },
+    "severity": "high",
+    "event": "user.group_added",
+    "when": {
+      "field": "group",
+      "op": "in",
+      "value": [
+        "root",
+        "sudo",
+        "admin",
+        "wheel",
+        "docker",
+        "lxd",
+        "disk",
+        "shadow"
+      ]
+    },
+    "dedupeBy": [
+      "user",
+      "group"
+    ],
+    "mitre": "T1098"
+  },
+  {
+    "id": "uid0-account",
+    "title": {
+      "en": "An account other than root has UID 0",
+      "zh": "存在 root 以外的 UID 0 账号"
+    },
+    "severity": "critical",
+    "event": [
+      "file.baseline",
+      "file.created",
+      "file.modified"
+    ],
+    "when": {
+      "all": [
+        {
+          "field": "path",
+          "op": "eq",
+          "value": "/etc/passwd"
+        },
+        {
+          "field": "added",
+          "op": "regex",
+          "value": "^(?!root:)[^:\\n]+:[^:\\n]*:0+:",
+          "flags": "m"
+        }
+      ]
+    },
+    "mitre": "T1136.001",
+    "advice": {
+      "en": "This account has full root rights. It is a classic backdoor.",
+      "zh": "该账号拥有完整 root 权限，是典型后门。"
+    }
+  },
+  {
+    "id": "accounts-changed",
+    "title": {
+      "en": "Account database changed",
+      "zh": "账号数据库被修改"
+    },
+    "severity": "medium",
+    "event": [
+      "file.created",
+      "file.modified"
+    ],
+    "when": {
+      "field": "path",
+      "op": "regex",
+      "value": "^/etc/(passwd|shadow|group)$"
+    },
+    "dedupeSec": 600,
+    "mitre": "T1098"
+  },
+  {
+    "id": "reverse-shell-command",
+    "title": {
+      "en": "Reverse shell command",
+      "zh": "反弹 Shell 命令"
+    },
+    "severity": "critical",
+    "event": "process.start",
+    "when": {
+      "all": [
+        {
+          "not": {
+            "field": "comm",
+            "op": "in",
+            "value": [
+              "grep",
+              "egrep",
+              "rg",
+              "vim",
+              "vi",
+              "nano",
+              "less",
+              "man"
+            ]
+          }
+        },
+        {
+          "field": "cmdline",
+          "op": "regex",
+          "value": "^(?=.*sh\\s+-\\w*i\\b).*/dev/(tcp|udp)/|>&\\s*/dev/(tcp|udp)/|/dev/(tcp|udp)/\\S{1,300}\\s+0>&1|^(?=.*<>\\s*/dev/(tcp|udp)/).*(sh\\s+<&|while\\s+read|cat\\s+<&)|^(?=.*\\b(nc|ncat|netcat)(\\.\\w{1,20})?\\s).*\\s(-\\w{0,10}[ec]|--exec|--sh-exec)\\s+\\S{0,100}(sh|bash|zsh)\\b|^(?=.*\\bsocat\\b).*\\b(exec|system):|^(?=.*\\bmkfifo\\b).*\\b(nc|ncat|netcat|telnet|openssl)\\b|^(?=.*\\bsocket\\b)(?=.*\\bconnect\\b).*(\\bdup2\\b|\\bpty\\b|\\bsubprocess\\b|/bin/(ba)?sh)|^(?=.*\\bfsockopen\\b).*(\\bexec\\b|\\bproc_open\\b|\\bshell_exec\\b|/bin/)",
+          "flags": "im"
+        }
+      ]
+    },
+    "dedupeBy": [
+      "cmdline"
+    ],
+    "mitre": "T1059.004",
+    "advice": {
+      "en": "Isolate the host from the network, then collect evidence before killing the process.",
+      "zh": "先隔离主机网络，取证后再结束进程。"
+    }
+  },
+  {
+    "id": "shell-on-socket",
+    "title": {
+      "en": "A shell is connected directly to a remote host",
+      "zh": "Shell 的输入输出直连外部主机"
+    },
+    "severity": "critical",
+    "event": "process.shell_socket",
+    "dedupeBy": [
+      "remote"
+    ],
+    "mitre": "T1059.004",
+    "advice": {
+      "en": "This is how reverse shells look. Isolate the host, then find how the parent process was exploited.",
+      "zh": "这是反弹 Shell 的典型特征。请先隔离主机，再排查父进程是如何被利用的。"
+    }
+  },
+  {
+    "id": "crypto-miner",
+    "title": {
+      "en": "Cryptocurrency miner",
+      "zh": "挖矿程序"
+    },
+    "severity": "high",
+    "event": "process.start",
+    "when": {
+      "any": [
+        {
+          "field": "cmdline",
+          "op": "regex",
+          "value": "^(\\S{0,300}/)?(xmrig|xmr-stak|minerd|cpuminer|ccminer|lolminer|nbminer|phoenixminer|nanominer|srbminer(-multi)?|teamredminer|kinsing|kdevtmpfsi)\\b",
+          "flags": "i"
+        },
+        {
+          "field": "exe",
+          "op": "regex",
+          "value": "/(xmrig|xmr-stak|minerd|cpuminer|ccminer|lolminer|nbminer|phoenixminer|nanominer|srbminer(-multi)?|teamredminer|kinsing|kdevtmpfsi)\\b[^/]*$",
+          "flags": "i"
+        },
+        {
+          "all": [
+            {
+              "not": {
+                "field": "comm",
+                "op": "in",
+                "value": [
+                  "grep",
+                  "egrep",
+                  "rg",
+                  "vim",
+                  "vi",
+                  "nano",
+                  "less",
+                  "man"
+                ]
+              }
+            },
+            {
+              "field": "cmdline",
+              "op": "regex",
+              "value": "stratum\\+(tcp|ssl|tcps)://|\\s--donate-level\\b",
+              "flags": "i"
+            }
+          ]
+        }
+      ]
+    },
+    "dedupeBy": [
+      "comm",
+      "uid"
+    ],
+    "mitre": "T1496"
+  },
+  {
+    "id": "exec-hidden-temp",
+    "title": {
+      "en": "Program running from shared memory or a hidden temporary path",
+      "zh": "从共享内存或隐藏临时路径运行程序"
+    },
+    "severity": "high",
+    "event": "process.start",
+    "when": {
+      "any": [
+        {
+          "field": "exe",
+          "op": "regex",
+          "value": "^/(dev/shm|run/shm)/|^/(var/)?tmp/(.*/)?\\."
+        },
+        {
+          "field": "cmdline",
+          "op": "regex",
+          "value": "^/(dev/shm|run/shm)/|^/(var/)?tmp/(\\S*/)?\\."
+        }
+      ]
+    },
+    "dedupeBy": [
+      "exe",
+      "uid"
+    ],
+    "mitre": "T1036.005"
+  },
+  {
+    "id": "exec-temp",
+    "title": {
+      "en": "Program running from a temporary directory",
+      "zh": "从临时目录运行程序"
+    },
+    "severity": "medium",
+    "event": "process.start",
+    "when": {
+      "all": [
+        {
+          "any": [
+            {
+              "field": "exe",
+              "op": "prefix",
+              "value": [
+                "/tmp/",
+                "/var/tmp/"
+              ]
+            },
+            {
+              "field": "cmdline",
+              "op": "prefix",
+              "value": [
+                "/tmp/",
+                "/var/tmp/"
+              ]
+            }
+          ]
+        },
+        {
+          "not": {
+            "field": "exe",
+            "op": "regex",
+            "value": "^/(var/)?tmp/(.*/)?\\."
+          }
+        },
+        {
+          "not": {
+            "field": "cmdline",
+            "op": "regex",
+            "value": "^/(var/)?tmp/(\\S*/)?\\."
+          }
+        }
+      ]
+    },
+    "dedupeBy": [
+      "exe",
+      "uid"
+    ],
+    "mitre": "T1204.002"
+  },
+  {
+    "id": "exec-memfd",
+    "title": {
+      "en": "Program running from memory with no file on disk",
+      "zh": "无文件落盘的内存程序"
+    },
+    "severity": "high",
+    "event": "process.start",
+    "when": {
+      "all": [
+        {
+          "field": "exe",
+          "op": "prefix",
+          "value": "/memfd:"
+        },
+        {
+          "not": {
+            "field": "exe",
+            "op": "regex",
+            "value": "^/memfd:(runc_cloned|crun)"
+          }
+        }
+      ]
+    },
+    "dedupeBy": [
+      "exe",
+      "uid"
+    ],
+    "mitre": "T1620"
+  },
+  {
+    "id": "fake-kernel-thread",
+    "title": {
+      "en": "Process pretending to be a kernel thread",
+      "zh": "伪装成内核线程的进程"
+    },
+    "severity": "high",
+    "event": "process.start",
+    "when": {
+      "field": "cmdline",
+      "op": "regex",
+      "value": "^\\[[\\w/:.+-]+\\]$"
+    },
+    "dedupeBy": [
+      "cmdline",
+      "uid"
+    ],
+    "mitre": "T1036.004"
+  },
+  {
+    "id": "web-shell-recon",
+    "title": {
+      "en": "Web server started a shell running suspicious commands",
+      "zh": "Web 服务启动 Shell 并执行可疑命令"
+    },
+    "severity": "high",
+    "event": "process.start",
+    "when": {
+      "all": [
+        {
+          "field": "parentComm",
+          "op": "regex",
+          "value": "^(nginx|apache2|httpd|php-fpm|php-cgi|lighttpd|caddy)"
+        },
+        {
+          "field": "comm",
+          "op": "in",
+          "value": [
+            "sh",
+            "bash",
+            "dash",
+            "zsh",
+            "ksh",
+            "ash",
+            "busybox"
+          ]
+        },
+        {
+          "field": "cmdline",
+          "op": "regex",
+          "value": "\\b(whoami|id|uname|curl|wget|nc|ncat|ifconfig|base64|python[\\d.]*|perl)\\b|/etc/passwd"
+        }
+      ]
+    },
+    "dedupeBy": [
+      "parentComm"
+    ],
+    "mitre": "T1505.003"
+  },
+  {
+    "id": "web-shell",
+    "title": {
+      "en": "Web server started a shell",
+      "zh": "Web 服务启动了 Shell"
+    },
+    "severity": "medium",
+    "event": "process.start",
+    "when": {
+      "all": [
+        {
+          "field": "parentComm",
+          "op": "regex",
+          "value": "^(nginx|apache2|httpd|php-fpm|php-cgi|lighttpd|caddy)"
+        },
+        {
+          "field": "comm",
+          "op": "in",
+          "value": [
+            "sh",
+            "bash",
+            "dash",
+            "zsh",
+            "ksh",
+            "ash",
+            "busybox"
+          ]
+        }
+      ]
+    },
+    "dedupeBy": [
+      "parentComm"
+    ],
+    "mitre": "T1505.003",
+    "advice": {
+      "en": "Some applications do this normally. If yours never does, look for an uploaded web shell.",
+      "zh": "有些应用本来就会这样做。如果你的应用不会，请检查是否被上传了 WebShell。"
+    }
+  },
+  {
+    "id": "download-and-run",
+    "title": {
+      "en": "Script downloaded and run directly",
+      "zh": "下载脚本并直接执行"
+    },
+    "severity": "medium",
+    "event": "process.start",
+    "when": {
+      "all": [
+        {
+          "field": "comm",
+          "op": "in",
+          "value": [
+            "sh",
+            "bash",
+            "dash",
+            "zsh",
+            "ksh",
+            "ash",
+            "busybox"
+          ]
+        },
+        {
+          "field": "cmdline",
+          "op": "regex",
+          "value": "^(?=.*\\b(curl|wget)\\b).*\\|\\s*(sudo\\s+)?(\\S{0,100}/)?(ba|da|z|k)?sh\\b",
+          "flags": "im"
+        }
+      ]
+    },
+    "dedupeBy": [
+      "cmdline"
+    ],
+    "mitre": "T1105"
+  },
+  {
+    "id": "decode-and-run",
+    "title": {
+      "en": "Encoded script decoded and run",
+      "zh": "解码后直接执行脚本"
+    },
+    "severity": "high",
+    "event": "process.start",
+    "when": {
+      "all": [
+        {
+          "not": {
+            "field": "comm",
+            "op": "in",
+            "value": [
+              "grep",
+              "egrep",
+              "rg",
+              "vim",
+              "vi",
+              "nano",
+              "less",
+              "man"
+            ]
+          }
+        },
+        {
+          "field": "cmdline",
+          "op": "regex",
+          "value": "^(?=.*\\bbase64\\s+(-d|-D|--decode)\\b).*\\|\\s*((\\S{0,100}/)?(ba|da|z|k)?sh\\b|(\\S{0,100}/)?(python|perl)[\\d.]*\\b)",
+          "flags": "im"
+        }
+      ]
+    },
+    "dedupeBy": [
+      "cmdline"
+    ],
+    "mitre": "T1140"
+  },
+  {
+    "id": "defense-evasion",
+    "title": {
+      "en": "Logs being deleted or protection switched off",
+      "zh": "删除日志或关闭防护"
+    },
+    "severity": "high",
+    "event": [
+      "process.start",
+      "sudo.command"
+    ],
+    "when": {
+      "all": [
+        {
+          "not": {
+            "field": "comm",
+            "op": "in",
+            "value": [
+              "grep",
+              "egrep",
+              "rg",
+              "vim",
+              "vi",
+              "nano",
+              "less",
+              "man"
+            ]
+          }
+        },
+        {
+          "any": [
+            {
+              "field": "cmdline",
+              "op": "regex",
+              "value": "\\bjournalctl\\b.{0,300}--(vacuum|rotate)|\\b(rm|shred|truncate|unlink)\\s.{0,300}(/var/log/|\\.bash_history|/var/lib/hostdog|/opt/hostdog)|\\bsystemctl\\s(.{0,100}\\s)?(stop|disable|mask|kill)\\s(.{0,100}\\s)?(hostdog|falco|auditd|rsyslog|systemd-journald|ufw|firewalld|fail2ban|crowdsec)\\b|\\bufw\\s+disable\\b|\\b(iptables|nft)\\s+(-F|flush\\s+ruleset)|\\bsetenforce\\s+0\\b|\\bauditctl\\s+-D\\b"
+            },
+            {
+              "field": "command",
+              "op": "regex",
+              "value": "\\bjournalctl\\b.{0,300}--(vacuum|rotate)|\\b(rm|shred|truncate|unlink)\\s.{0,300}(/var/log/|\\.bash_history|/var/lib/hostdog|/opt/hostdog)|\\bsystemctl\\s(.{0,100}\\s)?(stop|disable|mask|kill)\\s(.{0,100}\\s)?(hostdog|falco|auditd|rsyslog|systemd-journald|ufw|firewalld|fail2ban|crowdsec)\\b|\\bufw\\s+disable\\b|\\b(iptables|nft)\\s+(-F|flush\\s+ruleset)|\\bsetenforce\\s+0\\b|\\bauditctl\\s+-D\\b"
+            }
+          ]
+        }
+      ]
+    },
+    "dedupeBy": [
+      "cmdline",
+      "command"
+    ],
+    "mitre": "T1562"
+  },
+  {
+    "id": "new-listening-port",
+    "title": {
+      "en": "New listening port",
+      "zh": "新增监听端口"
+    },
+    "severity": "medium",
+    "event": "net.listen",
+    "dedupeBy": [
+      "port",
+      "uid"
+    ],
+    "mitre": "T1571"
+  },
+  {
+    "id": "suspicious-remote-port",
+    "title": {
+      "en": "Outbound connection to a port used by miners or remote-control tools",
+      "zh": "外连到挖矿或远控常用端口"
+    },
+    "severity": "medium",
+    "event": "net.connect",
+    "when": {
+      "field": "remotePort",
+      "op": "in",
+      "value": [
+        1337,
+        3333,
+        4444,
+        5555,
+        6667,
+        7777,
+        9999,
+        14433,
+        14444,
+        31337,
+        45700
+      ]
+    },
+    "dedupeBy": [
+      "remoteIp",
+      "remotePort"
+    ],
+    "mitre": "T1571"
+  },
+  {
+    "id": "ld-preload",
+    "title": {
+      "en": "System-wide library preload is set",
+      "zh": "系统级动态库预加载被设置"
+    },
+    "severity": "critical",
+    "event": [
+      "file.baseline",
+      "file.created",
+      "file.modified"
+    ],
+    "when": {
+      "all": [
+        {
+          "field": "path",
+          "op": "eq",
+          "value": "/etc/ld.so.preload"
+        },
+        {
+          "field": "added",
+          "op": "exists"
+        }
+      ]
+    },
+    "dedupeBy": [
+      "added"
+    ],
+    "mitre": "T1574.006",
+    "advice": {
+      "en": "Every program loads this library. Rootkits use it to hide themselves.",
+      "zh": "所有程序都会加载该库，Rootkit 常用它隐藏自身。"
+    }
+  },
+  {
+    "id": "malicious-persistence",
+    "title": {
+      "en": "Startup item contains a suspicious command",
+      "zh": "启动项包含可疑命令"
+    },
+    "severity": "critical",
+    "event": [
+      "file.baseline",
+      "file.created",
+      "file.modified"
+    ],
+    "when": {
+      "all": [
+        {
+          "field": "path",
+          "op": "regex",
+          "value": "^/etc/(cron|systemd/|profile|bash|rc\\.local|environment)|^/var/spool/cron/"
+        },
+        {
+          "field": "added",
+          "op": "regex",
+          "value": "^(?=.*sh\\s+-\\w*i\\b).*/dev/(tcp|udp)/|>&\\s*/dev/(tcp|udp)/|/dev/(tcp|udp)/\\S{1,300}\\s+0>&1|^(?=.*<>\\s*/dev/(tcp|udp)/).*(sh\\s+<&|while\\s+read|cat\\s+<&)|^(?=.*\\b(nc|ncat|netcat)(\\.\\w{1,20})?\\s).*\\s(-\\w{0,10}[ec]|--exec|--sh-exec)\\s+\\S{0,100}(sh|bash|zsh)\\b|^(?=.*\\bsocat\\b).*\\b(exec|system):|^(?=.*\\bmkfifo\\b).*\\b(nc|ncat|netcat|telnet|openssl)\\b|^(?=.*\\bsocket\\b)(?=.*\\bconnect\\b).*(\\bdup2\\b|\\bpty\\b|\\bsubprocess\\b|/bin/(ba)?sh)|^(?=.*\\bfsockopen\\b).*(\\bexec\\b|\\bproc_open\\b|\\bshell_exec\\b|/bin/)|^(?=.*\\b(curl|wget)\\b).*\\|\\s*(sudo\\s+)?(\\S{0,100}/)?(ba|da|z|k)?sh\\b|^(?=.*\\bbase64\\s+(-d|-D|--decode)\\b).*\\|\\s*((\\S{0,100}/)?(ba|da|z|k)?sh\\b|(\\S{0,100}/)?(python|perl)[\\d.]*\\b)|(^|[/\\s])(xmrig|xmr-stak|minerd|cpuminer|ccminer|lolminer|nbminer|phoenixminer|nanominer|srbminer(-multi)?|teamredminer|kinsing|kdevtmpfsi)\\b|stratum\\+(tcp|ssl|tcps)://|\\s--donate-level\\b|/dev/shm/|/tmp/\\.",
+          "flags": "im"
+        }
+      ]
+    },
+    "dedupeBy": [
+      "path"
+    ],
+    "mitre": "T1053.003"
+  },
+  {
+    "id": "authorized-keys-changed",
+    "title": {
+      "en": "SSH authorized keys changed",
+      "zh": "SSH 授权密钥被修改"
+    },
+    "severity": "high",
+    "event": [
+      "file.created",
+      "file.modified"
+    ],
+    "when": {
+      "field": "path",
+      "op": "regex",
+      "value": "/authorized_keys2?$"
+    },
+    "dedupeBy": [
+      "path",
+      "added"
+    ],
+    "dedupeSec": 60,
+    "mitre": "T1098.004",
+    "advice": {
+      "en": "If you do not recognise the key, remove it and check how it got there.",
+      "zh": "如果不认识该密钥，请删除并排查它是如何写入的。"
+    }
+  },
+  {
+    "id": "sudoers-changed",
+    "title": {
+      "en": "sudo rules changed",
+      "zh": "sudo 规则被修改"
+    },
+    "severity": "high",
+    "event": [
+      "file.created",
+      "file.modified"
+    ],
+    "when": {
+      "field": "path",
+      "op": "regex",
+      "value": "^/etc/sudoers"
+    },
+    "dedupeBy": [
+      "path"
+    ],
+    "dedupeSec": 60,
+    "mitre": "T1548.003"
+  },
+  {
+    "id": "sshd-config-changed",
+    "title": {
+      "en": "SSH server configuration changed",
+      "zh": "SSH 服务配置被修改"
+    },
+    "severity": "high",
+    "event": [
+      "file.created",
+      "file.modified"
+    ],
+    "when": {
+      "field": "path",
+      "op": "regex",
+      "value": "^/etc/ssh/sshd_config"
+    },
+    "dedupeBy": [
+      "path"
+    ],
+    "dedupeSec": 60,
+    "mitre": "T1098.004"
+  },
+  {
+    "id": "pam-changed",
+    "title": {
+      "en": "Login (PAM) configuration changed",
+      "zh": "登录认证（PAM）配置被修改"
+    },
+    "severity": "high",
+    "event": [
+      "file.created",
+      "file.modified"
+    ],
+    "when": {
+      "field": "path",
+      "op": "regex",
+      "value": "^/etc/pam\\.d/"
+    },
+    "dedupeBy": [
+      "path"
+    ],
+    "dedupeSec": 60,
+    "mitre": "T1556.003"
+  },
+  {
+    "id": "cron-changed",
+    "title": {
+      "en": "Scheduled task changed",
+      "zh": "计划任务被修改"
+    },
+    "severity": "high",
+    "event": [
+      "file.created",
+      "file.modified"
+    ],
+    "when": {
+      "field": "path",
+      "op": "regex",
+      "value": "^/etc/cron|^/var/spool/cron/"
+    },
+    "dedupeBy": [
+      "path"
+    ],
+    "dedupeSec": 60,
+    "mitre": "T1053.003"
+  },
+  {
+    "id": "systemd-unit-changed",
+    "title": {
+      "en": "systemd unit changed",
+      "zh": "systemd 服务单元被修改"
+    },
+    "severity": "high",
+    "event": [
+      "file.created",
+      "file.modified"
+    ],
+    "when": {
+      "all": [
+        {
+          "field": "path",
+          "op": "regex",
+          "value": "^/etc/systemd/system/"
+        },
+        {
+          "not": {
+            "field": "path",
+            "op": "regex",
+            "value": "^/etc/systemd/system/(snap[.-]|hostdog\\.service)"
+          }
+        }
+      ]
+    },
+    "dedupeBy": [
+      "path"
+    ],
+    "dedupeSec": 60,
+    "mitre": "T1543.002"
+  },
+  {
+    "id": "systemd-snap-unit-changed",
+    "title": {
+      "en": "systemd unit of a snap package changed",
+      "zh": "snap 包的 systemd 单元被修改"
+    },
+    "severity": "low",
+    "event": [
+      "file.created",
+      "file.modified"
+    ],
+    "when": {
+      "field": "path",
+      "op": "regex",
+      "value": "^/etc/systemd/system/snap[.-]"
+    },
+    "dedupeSec": 600,
+    "mitre": "T1543.002"
+  },
+  {
+    "id": "shell-startup-changed",
+    "title": {
+      "en": "System-wide shell startup file changed",
+      "zh": "系统级 Shell 启动文件被修改"
+    },
+    "severity": "medium",
+    "event": [
+      "file.created",
+      "file.modified"
+    ],
+    "when": {
+      "field": "path",
+      "op": "regex",
+      "value": "^/etc/(profile|bash\\.bashrc|environment|rc\\.local)"
+    },
+    "dedupeBy": [
+      "path"
+    ],
+    "dedupeSec": 60,
+    "mitre": "T1546.004"
+  },
+  {
+    "id": "watched-file-deleted",
+    "title": {
+      "en": "Watched file deleted or replaced by a link",
+      "zh": "受监控文件被删除或替换为链接"
+    },
+    "severity": "medium",
+    "event": "file.deleted",
+    "when": {
+      "not": {
+        "field": "path",
+        "op": "regex",
+        "value": "^/etc/systemd/system/snap[.-]"
+      }
+    },
+    "dedupeBy": [
+      "path"
+    ],
+    "mitre": "T1070.004"
+  },
+  {
+    "id": "hostdog-tampered",
+    "title": {
+      "en": "hostdog configuration changed",
+      "zh": "hostdog 自身配置被修改"
+    },
+    "severity": "high",
+    "event": [
+      "file.created",
+      "file.modified",
+      "file.deleted"
+    ],
+    "when": {
+      "field": "path",
+      "op": "regex",
+      "value": "^/etc/hostdog/|^/etc/systemd/system/hostdog\\.service"
+    },
+    "dedupeBy": [
+      "path"
+    ],
+    "dedupeSec": 60,
+    "mitre": "T1562.001",
+    "advice": {
+      "en": "Expected right after \"hostdog setup\", \"hostdog upgrade\" or saving in \"hostdog ui\"; otherwise treat it as an attack.",
+      "zh": "刚运行过 hostdog setup、upgrade，或在 hostdog ui 中保存过设置时属正常；否则请按攻击处理。"
+    }
+  },
+  {
+    "id": "collector-down",
+    "title": {
+      "en": "Part of hostdog stopped working",
+      "zh": "hostdog 部分检测中断"
+    },
+    "severity": "high",
+    "event": "self.collector_down",
+    "dedupeBy": [
+      "collector"
+    ],
+    "mitre": "T1562.001"
+  }
+]
