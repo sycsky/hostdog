@@ -95,7 +95,7 @@ test('running the Agent does not set off our own rules', () => {
   for (const lang of ['en', 'zh'] as const)
     for (const backend of ['claude', 'pi'] as const)
       for (const system of [systemPrompt(lang), inspectionPrompt(lang)]) {
-        const { args } = invocation({ ...agent, backend }, { system, schema: INSPECTION_SCHEMA, maxBudgetUsd: 0.5 });
+        const { args } = invocation({ ...agent, backend, effort: 'high' }, { system, schema: INSPECTION_SCHEMA, maxBudgetUsd: 0.5 });
         const cmdline = `/usr/bin/${backend} ${args.join(' ')}`.replace(/\s+/g, ' ');
         assert.deepEqual(engine.process({ ts: Date.now(), type: 'process.start', fields: { pid: 5, comm: backend, exe: `/usr/bin/${backend}`, uid: 999, cmdline } }).map((a) => a.ruleId), []);
       }

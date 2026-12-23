@@ -8,6 +8,8 @@ const COLLECTOR_ICON = { journal: 'key-round', process: 'cpu', network: 'network
 const SECTION_ICON = { login: 'key-round', account: 'user-round', autostart: 'calendar-clock', process: 'cpu', network: 'network', file: 'file-lock-2', package: 'package', log: 'scroll-text', alert: 'bell' };
 const INSTALL = { claude: 'sudo npm install -g @anthropic-ai/claude-code', pi: 'sudo npm install -g @earendil-works/pi-coding-agent' };
 const MODELS = ['haiku', 'sonnet', 'opus'];
+/** As in src/config.ts. Empty: the default. */
+const EFFORTS = { claude: ['', 'low', 'medium', 'high', 'xhigh', 'max'], pi: ['', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh'] };
 const KEY_NAME = /^[A-Z][A-Z0-9_]{0,60}_API_KEY$/;
 const CHANGES = 'https://github.com/sycsky/hostdog/blob/main/CHANGELOG.md';
 const app = document.getElementById('app');
@@ -221,7 +223,7 @@ function loadDraft() {
     digestHour: c.digestHour,
     inspection: { ...c.inspection },
     disabledRules: [...c.disabledRules],
-    agent: { backend: a.backend, path: a.path, model: a.model, auth: a.auth, maxPerHour: a.maxPerHour, maxBudgetUsd: a.maxBudgetUsd, keyName: a.backend === 'claude' ? 'ANTHROPIC_API_KEY' : (a.keyNames[0] ?? ''), keyValue: '' },
+    agent: { backend: a.backend, path: a.path, model: a.model, effort: a.effort, auth: a.auth, maxPerHour: a.maxPerHour, maxBudgetUsd: a.maxBudgetUsd, keyName: a.backend === 'claude' ? 'ANTHROPIC_API_KEY' : (a.keyNames[0] ?? ''), keyValue: '' },
     channels: c.channels.map((x) => ({ keep: x.keep, type: x.type, url: '', secret: '', token: '', chatId: x.chatId ?? '', dropSecret: false })),
   };
   clean = JSON.stringify(draft);
@@ -647,6 +649,7 @@ function chooseAgent(value) {
   a.backend = value;
   a.path = same ? old.path : (usable(value)[0] ?? '');
   a.model = same ? old.model : value === 'claude' ? 'haiku' : '';
+  a.effort = same ? old.effort : '';
   // For a first setup the subscription is the easier way in.
   a.auth = same ? old.auth : value === 'claude' && !old.keyNames.includes('ANTHROPIC_API_KEY') ? 'account' : 'apiKey';
   a.keyName = value === 'claude' ? 'ANTHROPIC_API_KEY' : (old.keyNames.find((k) => same || k !== 'ANTHROPIC_API_KEY') ?? '');
@@ -789,6 +792,7 @@ function agentPage() {
       customModel && field(t().modelId, input(a, 'model', { maxlength: '200', cls: 'mono', placeholder: 'claude-…' }), { id: 'agent-model' })),
     a.backend === 'pi' && listed.length > 0 && card(t().model, {}, h('div', { cls: 'fieldset' }, field(t().model, input(a, 'model', { maxlength: '200', cls: 'mono' }), { help: t().modelPi, id: 'agent-model' }), field(t().keyName, input(a, 'keyName', { cls: 'mono' }), { help: t().keyNameHelp, error: bad['agent.keyName'], id: 'agent-keyName' }), keyField)),
     a.backend !== 'none' && listed.length > 0 && [
+      card(t().effort, { extra: segmented('effort', t().effort, a.effort, EFFORTS[a.backend].map((v) => [v, t().efforts[v || 'default']]), (v) => { a.effort = v; drawBar(); }) }, h('p', { cls: 'soft' }, t().effortHelp(a.backend === 'claude'))),
       card(t().tryIt, { cls: 'try', extra: button(t().tryIt, { id: 'try', disabled: trial?.state === 'wait' || (a.backend === 'claude' && a.auth === 'account' && account.info?.signedIn !== true), onclick: tryAgent }, 'plug') }, h('p', { cls: 'soft' }, t().tryLead),
         trial && h('div', { cls: `result ${trial.state}`, role: 'status' }, icon({ ok: 'circle-check', bad: 'circle-alert', wait: 'loader-circle' }[trial.state]), h('div', { cls: 'wrap' }, h('b', {}, trial.text), trial.detail && h('p', {}, trial.detail)))),
       card(t().limitsTitle, {}, h('div', { cls: 'fieldset' }, number(t().perHour, 'maxPerHour', t().perHourUnit, { min: '0', max: '1000', step: '1' }), a.backend === 'claude' && number(t().budget, 'maxBudgetUsd', t().budgetUnit, { min: '0.01', max: '100', step: '0.01' }, a.auth === 'account' ? t().budgetHelp : ''))),
@@ -1090,7 +1094,7 @@ function drawFrame() {
       : h('span', { cls: `live ${data.status.running ? 'ok' : 'bad'}` }, h('i', { cls: 'dot' }), h('span', {}, data.status.running ? t().on : t().off)),
     iconButton(t().refresh, 'refresh-cw', () => guard(async () => { await load(); if (!isDirty()) loadDraft(); if (savedAccountPath()) needAccount(savedAccountPath(), true); render(); }), { id: 'refresh' }),
     iconButton(t().language, 'languages', () => { lang = lang === 'zh' ? 'en' : 'zh'; sessionStorage.setItem('lang', lang); render(); }, { id: 'language' }), themeButton(),
-    data.access === 'password' && iconButton(t().gate.menu, 'key-round', openAccess, { id: 'access' }));
+    ...flat([data.access === 'password' && iconButton(t().gate.menu, 'key-round', openAccess, { id: 'access' })]));
 }
 
 /** Redraws everything from the current state. Focus and the text cursor stay where they were. */

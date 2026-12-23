@@ -7,7 +7,7 @@ import { invocation } from '../src/agents/backends.ts';
 import { extractJson, userPrompt, validateAnalysis } from '../src/agents/prompt.ts';
 import { hasAmbientCaps, run } from '../src/agents/runner.ts';
 import { untrustedReason } from '../src/agents/trust.ts';
-import { defaultConfig, parseConfig } from '../src/config.ts';
+import { defaultConfig, EFFORTS, parseConfig } from '../src/config.ts';
 import { alertMessage } from '../src/format.ts';
 import { buildRequest } from '../src/notify/channels.ts';
 import { redact } from '../src/redact.ts';
@@ -66,6 +66,22 @@ test('the Agent gets no tools, and evidence never appears in its arguments', () 
   for (const flag of ['--restricted', '--strict-mcp-config', '--no-session-persistence', '--max-budget-usd']) assert.ok(claude.includes(flag), flag);
   const pi = invocation({ ...cfg, backend: 'pi' }, task).args;
   for (const flag of ['--no-tools', '--no-session', '--no-extensions', '--no-approve', '--no-context-files']) assert.ok(pi.includes(flag), flag);
+});
+
+test('the thinking effort is passed on in the words of each program, and left out by default', () => {
+  const task = { system: 's', schema: {}, maxBudgetUsd: 0.1 };
+  const args = (backend: 'claude' | 'pi', effort: string) => invocation({ ...defaultConfig().agent, backend, effort }, task).args;
+  const flags = { claude: '--effort', pi: '--thinking' };
+  for (const backend of ['claude', 'pi'] as const) {
+    assert.ok(!args(backend, '').includes(flags[backend]));
+    for (const effort of EFFORTS[backend]) {
+      const a = args(backend, effort);
+      assert.equal(a[a.indexOf(flags[backend]) + 1], effort);
+      assert.equal(parseConfig({ agent: { backend, path: '/x', effort } }).agent.effort, effort);
+    }
+  }
+  for (const agent of [{ backend: 'claude', effort: 'off' }, { backend: 'pi', effort: 'max' }, { backend: 'claude', effort: 'High' }, { backend: 'none', effort: '--x' }, { backend: 'claude', effort: 3 }])
+    assert.throws(() => parseConfig({ agent: { path: '/x', ...agent } }), /agent\.effort/, JSON.stringify(agent));
 });
 
 test('evidence cannot close its own block', () => {

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Choose how hard the Agent thinks, on the Agent page or with `agent.effort`. Left empty, nothing changes.
+- Fixed: the page showed the word "false" at the top right when it was opened with a one-time link.
+
 ## 0.3.0 (2026-12-22)
 
 - `hostdog ui enable` keeps the page open at a fixed address, with a password instead of a one-time link. `hostdog ui password` makes a link for a new password, `hostdog ui disable` closes the page. It is off unless you enable it.

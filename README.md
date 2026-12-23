@@ -113,6 +113,8 @@ The official Claude Code does the sign-in and keeps the credentials in `/var/lib
 { "providers": { "local": { "baseUrl": "http://127.0.0.1:8080/v1", "api": "openai-completions", "apiKey": "none", "models": [{ "id": "my-model" }] } } }
 ```
 
+**Thinking effort:** `agent.effort`, or the Agent page. Higher levels judge more carefully, but are slower and use more. Claude Code takes `low`, `medium`, `high`, `xhigh` or `max`; Pi takes `off`, `minimal`, `low`, `medium`, `high` or `xhigh`. Empty means the default. The daily inspection uses it too. If analyses then stop at the cost limit, raise `agent.maxBudgetUsd`.
+
 The Agent must be installed where only root can write. hostdog refuses to run a copy that another user could replace.
 
 ## Settings in the browser
@@ -165,7 +167,7 @@ It still listens on `127.0.0.1` only, so you reach it through an SSH tunnel or c
     { "type": "telegram", "token": "123:abc", "chatId": "456" },
     { "type": "webhook", "url": "https://example.com/hook", "secret": "signs the body as X-Hostdog-Signature" }
   ],
-  "agent": { "backend": "claude", "path": "/usr/bin/claude", "model": "haiku", "auth": "apiKey", "env": { "ANTHROPIC_API_KEY": "..." }, "maxPerHour": 20, "maxBudgetUsd": 0.1 },
+  "agent": { "backend": "claude", "path": "/usr/bin/claude", "model": "haiku", "effort": "medium", "auth": "apiKey", "env": { "ANTHROPIC_API_KEY": "..." }, "maxPerHour": 20, "maxBudgetUsd": 0.1 },
   "collectors": { "files": { "paths": ["/var/www/html/*.php"] } },
   "rules": { "disable": ["ssh-new-source"] },
   "digestHour": 9,

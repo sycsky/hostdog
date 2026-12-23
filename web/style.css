@@ -451,6 +451,8 @@ form { display: grid; gap: 14px; }
   .hero-fix { width: 100%; }
   .fields > div, .meta > div { grid-template-columns: 78px minmax(0, 1fr) auto; }
   .settings .segmented { width: 100%; }
+  .card > header .segmented { flex-wrap: wrap; }
+  .card > header .segmented span { padding: 0 10px; }
   input:not([type="checkbox"], [type="radio"]), select, textarea { font-size: 16px; }
   .settings select, .page.inspect .settings select, .settings .unit { width: 100%; }
   .said, .scope, .inspection > .rows .alert { padding-inline: 18px; }

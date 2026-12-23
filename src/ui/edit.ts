@@ -49,6 +49,7 @@ export function configView(cfg: Config) {
       backend: cfg.agent.backend,
       path: cfg.agent.path,
       model: cfg.agent.model,
+      effort: cfg.agent.effort,
       auth: cfg.agent.auth,
       maxPerHour: cfg.agent.maxPerHour,
       maxBudgetUsd: cfg.agent.maxBudgetUsd,
@@ -107,6 +108,8 @@ function mergeAgent(raw: unknown, cfg: Config, agents: Candidate[]): AgentConfig
   if (!allowedProgram(cfg, agents, raw['backend'], path)) throw new ConfigError('agent.path: choose one of the programs found on this server');
   next.path = path;
   next.model = text(raw['model'], 'agent.model', 200);
+  // A page left open during an update from an older version does not send it.
+  if (raw['effort'] !== undefined) next.effort = text(raw['effort'], 'agent.effort', 20);
   if (raw['backend'] === 'claude') next.auth = raw['auth'] as AgentConfig['auth'];
   const key = raw['key'];
   if (key !== undefined && key !== null) {

@@ -35,6 +35,7 @@ export function invocation(cfg: AgentConfig, task: Task): Invocation {
           '--max-budget-usd', String(task.maxBudgetUsd),
           '--system-prompt', task.system,
           '--model', cfg.model || 'haiku',
+          ...(cfg.effort ? ['--effort', cfg.effort] : []),
         ],
         env: { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1' },
         parse: (stdout) => {
@@ -58,6 +59,7 @@ export function invocation(cfg: AgentConfig, task: Task): Invocation {
           '--no-approve',
           '--system-prompt', task.system,
           ...(cfg.model ? ['--model', cfg.model] : []),
+          ...(cfg.effort ? ['--thinking', cfg.effort] : []),
         ],
         env: { PI_OFFLINE: '1' },
         parse: (stdout) => ({ result: extractJson(stdout) }),

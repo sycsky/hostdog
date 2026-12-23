@@ -113,6 +113,8 @@ Agent 可以提高级别，但不能降低。
 { "providers": { "local": { "baseUrl": "http://127.0.0.1:8080/v1", "api": "openai-completions", "apiKey": "none", "models": [{ "id": "my-model" }] } } }
 ```
 
+**思考强度：** 在 Agent 页面选择，或设置 `agent.effort`。越高判断越仔细，但更慢、用量更高。Claude Code 可用 `low`、`medium`、`high`、`xhigh`、`max`；Pi 可用 `off`、`minimal`、`low`、`medium`、`high`、`xhigh`。留空用默认值。每日巡检也用这个设置。如果研判因此超出费用上限，请调高 `agent.maxBudgetUsd`。
+
 Agent 必须安装在只有 root 可写的位置。如果其他用户能替换该文件，hostdog 会拒绝运行它。
 
 ## 在浏览器中设置
@@ -165,7 +167,7 @@ hostdog ui enable                  # 用 code-server 时：hostdog ui enable --c
     { "type": "feishu", "url": "https://open.feishu.cn/open-apis/bot/v2/hook/...", "secret": "签名密钥" },
     { "type": "webhook", "url": "https://example.com/hook", "secret": "用于签名，见 X-Hostdog-Signature 请求头" }
   ],
-  "agent": { "backend": "claude", "path": "/usr/bin/claude", "model": "haiku", "auth": "apiKey", "env": { "ANTHROPIC_API_KEY": "..." }, "maxPerHour": 20, "maxBudgetUsd": 0.1 },
+  "agent": { "backend": "claude", "path": "/usr/bin/claude", "model": "haiku", "effort": "medium", "auth": "apiKey", "env": { "ANTHROPIC_API_KEY": "..." }, "maxPerHour": 20, "maxBudgetUsd": 0.1 },
   "collectors": { "files": { "paths": ["/var/www/html/*.php"] } },
   "rules": { "disable": ["ssh-new-source"] },
   "digestHour": 9,

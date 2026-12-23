@@ -241,6 +241,9 @@ test('edits: the page cannot choose which code runs', () => {
   const agent = (a: object) => applyEdit(cfg, { ...edit(), agent: { ...edit().agent, ...a } }, AGENTS).agent;
   assert.equal(agent({ backend: 'pi', path: '/usr/bin/pi', model: 'local/m' }).path, '/usr/bin/pi');
   assert.equal(agent({ auth: 'account' }).auth, 'account');
+  assert.equal(agent({ effort: 'high' }).effort, 'high');
+  assert.equal(applyEdit(parseConfig({ ...CONFIG, agent: { ...CONFIG.agent, effort: 'high' } }), { ...edit(), agent: { ...edit().agent, effort: undefined } }, AGENTS).agent.effort, 'high', 'a page from before the update keeps it');
+  for (const effort of ['off', '--x', 5, null]) assert.throws(() => agent({ effort }), ConfigError, String(effort));
   assert.throws(() => agent({ auth: 'cookie' }), ConfigError);
   for (const path of ['/tmp/evil', '/home/x/pi', '/usr/bin/claude', '../pi', '']) assert.throws(() => agent({ backend: 'pi', path }), ConfigError, path);
   for (const name of ['NODE_OPTIONS', 'LD_PRELOAD', 'PATH', 'HOME', 'ANTHROPIC_BASE_URL', 'x_API_KEY', '__proto__'])

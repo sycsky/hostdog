@@ -25,6 +25,12 @@ export interface ChannelConfig {
 export const BACKENDS = ['none', 'claude', 'pi'] as const;
 export type Backend = (typeof BACKENDS)[number];
 
+/** How hard the model thinks, in each program's own words. */
+export const EFFORTS: Record<Exclude<Backend, 'none'>, readonly string[]> = {
+  claude: ['low', 'medium', 'high', 'xhigh', 'max'],
+  pi: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh'],
+};
+
 /** Claude Code only. "account": the account signed in with "hostdog login" or in the web page. */
 export const AUTHS = ['apiKey', 'account'] as const;
 
@@ -33,6 +39,8 @@ export interface AgentConfig {
   /** Absolute path of the claude or pi executable. */
   path: string;
   model: string;
+  /** One of EFFORTS. Empty: the default of the program and model. The daily inspection uses it too. */
+  effort: string;
   auth: (typeof AUTHS)[number];
   /** Extra environment for the Agent process only, such as ANTHROPIC_API_KEY. */
   env: Record<string, string>;
@@ -83,7 +91,7 @@ export function defaultConfig(): Config {
     lang: locale.toLowerCase().startsWith('zh') ? 'zh' : 'en',
     host: hostname(),
     minNotify: 'medium',
-    agent: { backend: 'none', path: '', model: '', auth: 'apiKey', env: {}, timeoutSec: 120, maxPerHour: 20, maxBudgetUsd: 0.1 },
+    agent: { backend: 'none', path: '', model: '', effort: '', auth: 'apiKey', env: {}, timeoutSec: 120, maxPerHour: 20, maxBudgetUsd: 0.1 },
     channels: [],
     collectors: {
       journal: { enabled: true },
@@ -157,6 +165,8 @@ export function parseConfig(raw: unknown): Config {
   if (!AUTHS.includes(c.agent.auth)) throw new ConfigError(`agent.auth: must be one of ${AUTHS.join(', ')}`);
   if (c.agent.backend !== 'none' && !c.agent.path.startsWith('/')) throw new ConfigError('agent.path: must be an absolute path');
   if (c.agent.model.startsWith('-')) throw new ConfigError('agent.model: must not start with "-"');
+  const efforts = c.agent.backend === 'none' ? [...new Set(Object.values(EFFORTS).flat())] : EFFORTS[c.agent.backend];
+  if (c.agent.effort !== '' && !efforts.includes(c.agent.effort)) throw new ConfigError(`agent.effort: must be empty or one of ${efforts.join(', ')}`);
   if (c.inspection.model.startsWith('-')) throw new ConfigError('inspection.model: must not start with "-"');
   if (!isObject(c.agent.env) || Object.values(c.agent.env).some((v) => typeof v !== 'string'))
     throw new ConfigError('agent.env: must map names to strings');
