@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The daily inspection uses the model chosen for the Agent, and no longer has its own. `inspection.model` in an existing configuration is ignored. If you relied on the old default (Sonnet) while alerts use Haiku, choose Sonnet for the Agent: smaller models call ordinary changes suspicious more often.
+
 ## 0.4.0 (2026-12-23)
 
 - Choose how hard the Agent thinks, on the Agent page or with `agent.effort`. Left empty, nothing changes.

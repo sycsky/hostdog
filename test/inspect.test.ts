@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { invocation } from '../src/agents/backends.ts';
 import { systemPrompt } from '../src/agents/prompt.ts';
-import { run } from '../src/agents/runner.ts';
+import { inspect, run } from '../src/agents/runner.ts';
 import { BUILTIN_RULES, defaultConfig, parseConfig } from '../src/config.ts';
 import { Daemon } from '../src/daemon.ts';
 import { Engine } from '../src/engine.ts';
@@ -99,6 +99,20 @@ test('running the Agent does not set off our own rules', () => {
         const cmdline = `/usr/bin/${backend} ${args.join(' ')}`.replace(/\s+/g, ' ');
         assert.deepEqual(engine.process({ ts: Date.now(), type: 'process.start', fields: { pid: 5, comm: backend, exe: `/usr/bin/${backend}`, uid: 999, cmdline } }).map((a) => a.ruleId), []);
       }
+});
+
+test('the inspection uses the model and effort of the Agent, with its own cost limit', async () => {
+  // Under the home directory, because programs in /tmp are refused. This one answers with its own arguments.
+  const dir = mkdtempSync(join(homedir(), '.hostdog-test-'));
+  try {
+    const path = join(dir, 'claude');
+    writeFileSync(path, `#!${process.execPath}\nprocess.stdin.resume().on('end', () => console.log(JSON.stringify({ subtype: 'success', structured_output: { summary: [process.argv[process.argv.indexOf('--max-budget-usd') + 1], ...process.argv.slice(-4)].join(' '), findings: [] } })));\n`, { mode: 0o755 });
+    const cfg = parseConfig({ agent: { backend: 'claude', path, model: 'claude-opus-5-6', effort: 'xhigh' }, inspection: { model: 'sonnet' } });
+    const { result } = await inspect(cfg, dir, compose([seen('process', { cmdline: 'x' })], undefined, base));
+    assert.equal(result.summary, '0.5 --model claude-opus-5-6 --effort xhigh');
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
 });
 
 const finding = { title: 'Hidden program', verdict: 'malicious' as const, confidence: 0.9, severity: 'high' as const, explanation: 'Runs disguised.', attackChain: '', actions: ['Check it'], evidence: ['process1'] };

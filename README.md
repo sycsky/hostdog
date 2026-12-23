@@ -89,10 +89,10 @@ It starts as soon as an Agent is enabled, at 04:00 server time by default. A mis
 Change it on the "Daily inspection" page of `hostdog ui`, or in the configuration:
 
 ```json
-"inspection": { "hour": 4, "model": "sonnet", "maxBudgetUsd": 0.5, "notes": "tunnel.sh is our maintenance channel." }
+"inspection": { "hour": 4, "maxBudgetUsd": 0.5, "notes": "tunnel.sh is our maintenance channel." }
 ```
 
-`"hour": null` turns the schedule off. `notes` tells the Agent what is normal on this machine, which avoids false alarms. With Claude Code, an inspection in our tests cost about $0.02 to $0.20 at API prices.
+The model and thinking effort are those of the Agent. `"hour": null` turns the schedule off. `notes` tells the Agent what is normal on this machine, which avoids false alarms. With Claude Code, an inspection in our tests cost about $0.02 to $0.20 at API prices.
 
 **What an inspection sends:** an overview of up to about 80,000 characters with command lines, usernames, IP addresses, public key fingerprints, scheduled commands and file names, masked in the same way. It does not read shell histories or your documents.
 
@@ -113,7 +113,7 @@ The official Claude Code does the sign-in and keeps the credentials in `/var/lib
 { "providers": { "local": { "baseUrl": "http://127.0.0.1:8080/v1", "api": "openai-completions", "apiKey": "none", "models": [{ "id": "my-model" }] } } }
 ```
 
-**Thinking effort:** `agent.effort`, or the Agent page. Higher levels judge more carefully, but are slower and use more. Claude Code takes `low`, `medium`, `high`, `xhigh` or `max`; Pi takes `off`, `minimal`, `low`, `medium`, `high` or `xhigh`. Empty means the default. The daily inspection uses it too. If analyses then stop at the cost limit, raise `agent.maxBudgetUsd`.
+**Thinking effort:** `agent.effort`, or the Agent page. Higher levels judge more carefully, but are slower and use more. Claude Code takes `low`, `medium`, `high`, `xhigh` or `max`; Pi takes `off`, `minimal`, `low`, `medium`, `high` or `xhigh`. Empty means the default. If analyses then stop at the cost limit, raise `agent.maxBudgetUsd`.
 
 The Agent must be installed where only root can write. hostdog refuses to run a copy that another user could replace.
 

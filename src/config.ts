@@ -65,12 +65,10 @@ export interface Config {
   rules: { disable: string[]; dir: string };
   /** Local hour (0-23) of the daily digest, or null for none. */
   digestHour: number | null;
-  /** The Agent's daily look at the whole machine. Needs agent.backend. */
+  /** The Agent's daily look at the whole machine, with the model and effort set in agent. Needs agent.backend. */
   inspection: {
     /** Local hour (0-23), or null for none. */
     hour: number | null;
-    /** Empty: Sonnet with Claude Code, and agent.model with Pi. */
-    model: string;
     /** Claude Code only. */
     maxBudgetUsd: number;
     /** What is normal on this machine, in the administrator's words. Given to the Agent as trusted. */
@@ -101,7 +99,7 @@ export function defaultConfig(): Config {
     },
     rules: { disable: [], dir: '/etc/hostdog/rules.d' },
     digestHour: 9,
-    inspection: { hour: 4, model: '', maxBudgetUsd: 0.5, notes: '' },
+    inspection: { hour: 4, maxBudgetUsd: 0.5, notes: '' },
     retentionDays: 30,
     updateCheck: true,
   };
@@ -157,8 +155,15 @@ export function checkChannel(c: unknown, path: string): asserts c is ChannelConf
   }
 }
 
+/** Up to 0.4 the inspection had its own model. Files saved then still have it, and must not stop the service after an update. */
+function withoutOldSettings(raw: unknown): unknown {
+  if (!isObject(raw) || !isObject(raw['inspection'])) return raw;
+  const { model: _, ...inspection } = raw['inspection'];
+  return { ...raw, inspection };
+}
+
 export function parseConfig(raw: unknown): Config {
-  const c = overlay(defaultConfig(), raw, '') as Config;
+  const c = overlay(defaultConfig(), withoutOldSettings(raw), '') as Config;
   if (c.lang !== 'en' && c.lang !== 'zh') throw new ConfigError('lang: must be "en" or "zh"');
   if (!isSeverity(c.minNotify)) throw new ConfigError('minNotify: must be info, low, medium, high or critical');
   if (!BACKENDS.includes(c.agent.backend)) throw new ConfigError(`agent.backend: must be one of ${BACKENDS.join(', ')}`);
@@ -167,7 +172,6 @@ export function parseConfig(raw: unknown): Config {
   if (c.agent.model.startsWith('-')) throw new ConfigError('agent.model: must not start with "-"');
   const efforts = c.agent.backend === 'none' ? [...new Set(Object.values(EFFORTS).flat())] : EFFORTS[c.agent.backend];
   if (c.agent.effort !== '' && !efforts.includes(c.agent.effort)) throw new ConfigError(`agent.effort: must be empty or one of ${efforts.join(', ')}`);
-  if (c.inspection.model.startsWith('-')) throw new ConfigError('inspection.model: must not start with "-"');
   if (!isObject(c.agent.env) || Object.values(c.agent.env).some((v) => typeof v !== 'string'))
     throw new ConfigError('agent.env: must map names to strings');
   range(c.agent.timeoutSec, 10, 900, 'agent.timeoutSec');

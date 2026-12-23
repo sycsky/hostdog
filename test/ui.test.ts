@@ -220,7 +220,7 @@ test('an inspection is started by the monitor, never by the page', async () => {
 
 test('edits: the inspection', () => {
   const cfg = parseConfig(CONFIG);
-  const inspection = { hour: null, model: 'opus', maxBudgetUsd: 1, notes: ' line one\nline two ' };
+  const inspection = { hour: null, maxBudgetUsd: 1, notes: ' line one\nline two ' };
   assert.deepEqual(applyEdit(cfg, { ...edit(), inspection }, AGENTS).inspection, { ...inspection, notes: 'line one\nline two' });
 });
 
@@ -259,7 +259,7 @@ test('edits: the page cannot choose which code runs', () => {
 test('edits: wrong types and ranges are refused', () => {
   const cfg = defaultConfig();
   const base = edit(cfg);
-  for (const bad of [null, {}, { ...base, lang: 'fr' }, { ...base, digestHour: 25 }, { ...base, inspection: null }, ...[{ hour: 25 }, { hour: 1.5 }, { model: '--x' }, { maxBudgetUsd: '1' }, { notes: 'a\u0000' }, { notes: 'x'.repeat(2001) }].map((x) => ({ ...base, inspection: { ...cfg.inspection, ...x } })), { ...base, minNotify: 1 }, { ...base, disabledRules: [1] }, { ...base, agent: { ...base.agent, maxPerHour: '5' } }, { ...base, channels: Array(21).fill({}) }])
+  for (const bad of [null, {}, { ...base, lang: 'fr' }, { ...base, digestHour: 25 }, { ...base, inspection: null }, ...[{ hour: 25 }, { hour: 1.5 }, { maxBudgetUsd: '1' }, { notes: 'a\u0000' }, { notes: 'x'.repeat(2001) }].map((x) => ({ ...base, inspection: { ...cfg.inspection, ...x } })), { ...base, minNotify: 1 }, { ...base, disabledRules: [1] }, { ...base, agent: { ...base.agent, maxPerHour: '5' } }, { ...base, channels: Array(21).fill({}) }])
     assert.throws(() => applyEdit(cfg, bad, AGENTS), ConfigError, JSON.stringify(bad)?.slice(0, 80));
 });
 

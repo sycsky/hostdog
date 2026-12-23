@@ -83,12 +83,9 @@ export interface InspectOptions {
 /** Nobody waits for the daily inspection, and it has much more to read than a single alert. */
 const INSPECT_SEC = 600;
 
-/** Once a day a better judge costs little, and smaller models tend to call ordinary changes a break-in. */
-const inspectionModel = (cfg: Config): string => cfg.inspection.model || (cfg.agent.backend === 'claude' ? 'sonnet' : cfg.agent.model);
-
 export async function inspect(cfg: Config, stateDir: string, snapshot: Snapshot, o: InspectOptions = {}): Promise<{ result: InspectionResult; costUsd: number | undefined }> {
   const task = { system: inspectionPrompt(cfg.lang), schema: INSPECTION_SCHEMA, maxBudgetUsd: cfg.inspection.maxBudgetUsd };
-  const { result, costUsd } = await ask({ ...cfg.agent, model: inspectionModel(cfg) }, stateDir, task, inspectionInput(snapshot, cfg.inspection.notes), Math.max(cfg.agent.timeoutSec, INSPECT_SEC), o.signal);
+  const { result, costUsd } = await ask(cfg.agent, stateDir, task, inspectionInput(snapshot, cfg.inspection.notes), Math.max(cfg.agent.timeoutSec, INSPECT_SEC), o.signal);
   return { result: validateInspection(result, snapshot), costUsd };
 }
 

@@ -142,6 +142,7 @@ test('configuration mistakes are errors, not silence', () => {
   assert.throws(() => parseConfig({ agent: { backend: 'claude' } }), /absolute path/);
   assert.equal(parseConfig({ digestHour: null }).digestHour, null);
   assert.equal(parseConfig({ inspection: { hour: null } }).inspection.hour, null);
-  for (const inspection of [{ hour: 24 }, { hour: 4.5 }, { hour: '4' }, { maxBudgetUsd: 0 }, { model: '--x' }, { notes: 'x'.repeat(2001) }, { time: 4 }]) assert.throws(() => parseConfig({ inspection }), /inspection/, JSON.stringify(inspection).slice(0, 40));
+  assert.deepEqual(parseConfig({ inspection: { hour: 5, model: 'opus' } }).inspection, { ...defaultConfig().inspection, hour: 5 }, 'saved by 0.4 or older');
+  for (const inspection of [{ hour: 24 }, { hour: 4.5 }, { hour: '4' }, { maxBudgetUsd: 0 }, { notes: 'x'.repeat(2001) }, { time: 4 }]) assert.throws(() => parseConfig({ inspection }), /inspection/, JSON.stringify(inspection).slice(0, 40));
   assert.equal(parseConfig({ channels: [{ type: 'webhook', url: 'http://127.0.0.1:1/' }] }).channels.length, 1);
 });

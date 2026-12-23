@@ -131,7 +131,7 @@ function mergeInspection(raw: unknown): Config['inspection'] {
   // Line breaks are fine here, other control characters are not.
   if (typeof notes !== 'string' || /[\u0000-\u0009\u000b-\u001f\u007f]/.test(notes)) throw new ConfigError('inspection.notes: not a valid text value');
   // parseConfig() checks the numbers.
-  return { hour: hour as number | null, model: text(raw['model'], 'inspection.model', 200), maxBudgetUsd: maxBudgetUsd as number, notes: notes.trim() };
+  return { hour: hour as number | null, maxBudgetUsd: maxBudgetUsd as number, notes: notes.trim() };
 }
 
 /**

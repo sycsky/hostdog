@@ -89,10 +89,10 @@ Agent 可以提高级别，但不能降低。
 可以在 `hostdog ui` 的“每日巡检”页面修改，也可以写进配置：
 
 ```json
-"inspection": { "hour": 4, "model": "sonnet", "maxBudgetUsd": 0.5, "notes": "tunnel.sh 是我们的运维通道。" }
+"inspection": { "hour": 4, "maxBudgetUsd": 0.5, "notes": "tunnel.sh 是我们的运维通道。" }
 ```
 
-`"hour": null` 表示不自动巡检。`notes` 用来告诉 Agent 这台机器上哪些是正常的，可以减少误报。在我们的测试中，用 Claude Code 每次巡检按 API 价格折合约 0.02 到 0.2 美元。
+模型和思考强度与 Agent 的设置相同。`"hour": null` 表示不自动巡检。`notes` 用来告诉 Agent 这台机器上哪些是正常的，可以减少误报。在我们的测试中，用 Claude Code 每次巡检按 API 价格折合约 0.02 到 0.2 美元。
 
 **巡检会发送什么：** 一份最多约 8 万字符的概况，包括命令行、用户名、IP 地址、公钥指纹、定时任务的命令和文件名，同样会先打码。不会读取 Shell 历史记录和你的文档内容。
 
@@ -113,7 +113,7 @@ Agent 可以提高级别，但不能降低。
 { "providers": { "local": { "baseUrl": "http://127.0.0.1:8080/v1", "api": "openai-completions", "apiKey": "none", "models": [{ "id": "my-model" }] } } }
 ```
 
-**思考强度：** 在 Agent 页面选择，或设置 `agent.effort`。越高判断越仔细，但更慢、用量更高。Claude Code 可用 `low`、`medium`、`high`、`xhigh`、`max`；Pi 可用 `off`、`minimal`、`low`、`medium`、`high`、`xhigh`。留空用默认值。每日巡检也用这个设置。如果研判因此超出费用上限，请调高 `agent.maxBudgetUsd`。
+**思考强度：** 在 Agent 页面选择，或设置 `agent.effort`。越高判断越仔细，但更慢、用量更高。Claude Code 可用 `low`、`medium`、`high`、`xhigh`、`max`；Pi 可用 `off`、`minimal`、`low`、`medium`、`high`、`xhigh`。留空用默认值。如果研判因此超出费用上限，请调高 `agent.maxBudgetUsd`。
 
 Agent 必须安装在只有 root 可写的位置。如果其他用户能替换该文件，hostdog 会拒绝运行它。
 

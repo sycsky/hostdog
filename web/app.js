@@ -897,14 +897,11 @@ function inspectionSettings() {
   const claude = draft.agent.backend !== 'pi';
   const hours = localHours();
   const label = (i) => { const clock = `${String(i).padStart(2, '0')}:00`; return hours[i] && hours[i] !== clock ? `${clock} (${x.yours(hours[i])})` : clock; };
-  const known = d.model === '' || MODELS.includes(d.model);
   const notes = h('textarea', { id: 'inspect-notes', rows: '3', maxlength: '2000', placeholder: x.notesHint, oninput: (e) => { d.notes = e.target.value; drawBar(); } });
   notes.value = d.notes;
-  return card(x.settings, {}, h('div', { cls: 'settings' },
+  return card(x.settings, { sub: x.sameAgent }, h('div', { cls: 'settings' },
     h('label', {}, h('span', { cls: 'grow' }, h('b', {}, x.time), h('small', {}, x.timeHelp(data.inspection.timezone))),
       select(String(d.hour), [['null', x.never2], ...Array.from({ length: 24 }, (_, i) => [String(i), label(i)])], (v) => { d.hour = v === 'null' ? null : Number(v); drawBar(); })),
-    h('div', {}, h('span', { cls: 'grow' }, h('b', {}, x.model), h('small', {}, claude ? x.modelHelp : x.samePi)),
-      claude && segmented('inspect-model', x.model, d.model || 'sonnet', [...MODELS.map((m) => [m, t().models[m][0]]), ...(known ? [] : [[d.model, d.model]])], (v) => { d.model = v === 'sonnet' && data.config.inspection.model === '' ? '' : v; drawBar(); })),
     claude && h('label', {}, h('span', { cls: 'grow' }, h('b', {}, x.budget), h('small', {}, x.budgetHelp), errorLine(problems()['inspect.maxBudgetUsd'])),
       h('div', { cls: 'unit' }, input(d, 'maxBudgetUsd', { type: 'number', id: 'inspect-budget', min: '0.01', max: '100', step: '0.01' }), h('span', {}, t().budgetUnit))),
     h('label', { cls: 'tall' }, h('b', {}, x.notes), h('small', {}, x.notesHelp), notes)));
