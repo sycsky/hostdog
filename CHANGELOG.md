@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-23)
 
 - Choose how hard the Agent thinks, on the Agent page or with `agent.effort`. Left empty, nothing changes.
 - Fixed: the page showed the word "false" at the top right when it was opened with a one-time link.
