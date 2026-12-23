@@ -1,6 +1,6 @@
 {
   "name": "hostdog",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Host intrusion watchdog for Linux servers: rule-based detection, instant alerts, optional AI triage with Claude Code or Pi.",
   "type": "module",
   "bin": {
